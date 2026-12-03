@@ -698,10 +698,10 @@ class LocalHttpServer(private val port: Int = 8080) {
                     val html = buildHtmlPage()
                     val bodyBytes = html.toByteArray(StandardCharsets.UTF_8)
                     val header = (
-                        "HTTP/1.1 200 OK\r\n" +
-                        "Content-Type: text/html; charset=utf-8\r\n" +
-                        "Content-Length: ${bodyBytes.size}\r\n" +
-                        "Connection: close\r\n\r\n"
+                        "HTTP/1.1 200 OK\\r\\n" +
+                        "Content-Type: text/html; charset=utf-8\\r\\n" +
+                        "Content-Length: ${bodyBytes.size}\\r\\n" +
+                        "Connection: close\\r\\n\\r\\n"
                     ).toByteArray(StandardCharsets.UTF_8)
                     out.write(header)
                     out.write(bodyBytes)
@@ -718,11 +718,11 @@ class LocalHttpServer(private val port: Int = 8080) {
 
                     val length = targetFile.length()
                     val header = (
-                        "HTTP/1.1 200 OK\r\n" +
-                        "Content-Type: audio/mp4\r\n" +
-                        "Content-Disposition: attachment; filename=\"$safeName\"\r\n" +
-                        "Content-Length: $length\r\n" +
-                        "Connection: close\r\n\r\n"
+                        "HTTP/1.1 200 OK\\r\\n" +
+                        "Content-Type: audio/mp4\\r\\n" +
+                        "Content-Disposition: attachment; filename=\\"$safeName\\"\\r\\n" +
+                        "Content-Length: $length\\r\\n" +
+                        "Connection: close\\r\\n\\r\\n"
                     ).toByteArray(StandardCharsets.UTF_8)
                     out.write(header)
 
@@ -747,10 +747,10 @@ class LocalHttpServer(private val port: Int = 8080) {
         val out = BufferedOutputStream(sock.getOutputStream())
         val bytes = body.toByteArray(StandardCharsets.UTF_8)
         val header = (
-            "HTTP/1.1 $status\r\n" +
-            "Content-Type: $contentType\r\n" +
-            "Content-Length: ${bytes.size}\r\n" +
-            "Connection: close\r\n\r\n"
+            "HTTP/1.1 $status\\r\\n" +
+            "Content-Type: $contentType\\r\\n" +
+            "Content-Length: ${bytes.size}\\r\\n" +
+            "Connection: close\\r\\n\\r\\n"
         ).toByteArray(StandardCharsets.UTF_8)
         out.write(header)
         out.write(bytes)
@@ -777,11 +777,11 @@ class LocalHttpServer(private val port: Int = 8080) {
             }
         }
 
-        return """<!DOCTYPE html>
-<html lang="ru">
+        return \"\"\"<!DOCTYPE html>
+<html lang='ru'>
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>WatchRec</title>
 <style>
   * { box-sizing: border-box; }
@@ -827,13 +827,13 @@ class LocalHttpServer(private val port: Int = 8080) {
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class='wrap'>
   <h1>WatchRec</h1>
-  <div class="path">/Recordings/WatchRec</div>
+  <div class='path'>/Recordings/WatchRec</div>
   $rows
 </div>
 </body>
-</html>"""
+</html>\"\"\"
     }
 }
 """)
