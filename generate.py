@@ -1,102 +1,66 @@
-import os
-import shutil
-import zlib
-import struct
-import math
-import subprocess
+import os, shutil, zlib, struct, math, subprocess
 
-def write_file(path, content):
+def wf(path, text):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(content)
+        f.write(text)
 
-def make_icon(filename, size=192):
-    os.makedirs(os.path.dirname(filename), exist_ok=True)
+def make_icon(path, sz=192):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     raw = bytearray()
-    c = size / 2.0
-    r_out, r_ring = size * 0.46, size * 0.39
-    for y in range(size):
+    c, ro, ri = sz / 2.0, sz * 0.46, sz * 0.39
+    for y in range(sz):
         raw.append(0)
-        for x in range(size):
+        for x in range(sz):
             d = math.hypot(x - c, y - c)
-            if d > r_out:
-                raw.extend((0, 0, 0, 0))
-            elif d >= r_ring:
-                ang = math.degrees(math.atan2(y - c, x - c))
-                raw.extend((255, 107, 0, 255) if -150 <= ang <= -30 else (48, 54, 64, 255))
+            if d > ro: raw.extend((0, 0, 0, 0))
+            elif d >= ri:
+                a = math.degrees(math.atan2(y - c, x - c))
+                raw.extend((255, 107, 0, 255) if -150 <= a <= -30 else (48, 54, 64, 255))
             else:
-                nx, ny = (x - c) / r_ring, (y - c) / r_ring
+                nx, ny = (x - c) / ri, (y - c) / ri
                 ty = -0.32 * math.sin(nx * 3.2)
-                if -0.65 <= nx <= 0.65 and abs(ny - ty) < 0.11:
-                    raw.extend((255, 107, 0, 255))
-                elif math.hypot(nx - 0.65, ny + 0.32 * math.sin(0.65 * 3.2)) < 0.14:
-                    raw.extend((255, 255, 255, 255))
-                else:
-                    raw.extend((14, 16, 20, 255))
-    def chunk(t, d):
-        return struct.pack("!I", len(d)) + t + d + struct.pack("!I", zlib.crc32(t + d) & 0xffffffff)
-    png = (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack("!IIBBBBB", size, size, 8, 6, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
-        + chunk(b"IEND", b"")
-    )
-    with open(filename, "wb") as f:
-        f.write(png)
+                if -0.65 <= nx <= 0.65 and abs(ny - ty) < 0.11: raw.extend((255, 107, 0, 255))
+                elif math.hypot(nx - 0.65, ny + 0.32 * math.sin(0.65 * 3.2)) < 0.14: raw.extend((255, 255, 255, 255))
+                else: raw.extend((14, 16, 20, 255))
+    def ch(t, d): return struct.pack("!I", len(d)) + t + d + struct.pack("!I", zlib.crc32(t + d) & 0xffffffff)
+    png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack("!IIBBBBB", sz, sz, 8, 6, 0, 0, 0)) + ch(b"IDAT", zlib.compress(bytes(raw), 9)) + ch(b"IEND", b"")
+    with open(path, "wb") as f: f.write(png)
 
-# Если release.keystore ещё не залит в Git — положим его копию в артефакт (для разового сохранения)
-has_git_ks = subprocess.run(
-    ["git", "ls-files", "--error-unmatch", "release.keystore"],
-    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-).returncode == 0
-if not has_git_ks:
-    open(".need_keystore_export", "w").close()
-elif os.path.exists(".need_keystore_export"):
-    os.remove(".need_keystore_export")
+has_ks = subprocess.run(["git", "ls-files", "--error-unmatch", "release.keystore"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+if not has_ks: open(".need_keystore_export", "w").close()
+elif os.path.exists(".need_keystore_export"): os.remove(".need_keystore_export")
 
 for d in ("app/src/main/java", "app/src/main/res", "mobile/src/main/java", "mobile/src/main/res"):
-    if os.path.exists(d):
-        shutil.rmtree(d)
+    if os.path.exists(d): shutil.rmtree(d)
 
-# 1. Gradle
-write_file("build.gradle.kts", r"""plugins {
+wf("build.gradle.kts", r"""plugins {
     id("com.android.application") version "8.4.1" apply false
     id("org.jetbrains.kotlin.android") version "1.9.23" apply false
 }
 """)
 
-write_file("settings.gradle.kts", r"""pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
+wf("settings.gradle.kts", r"""pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-    }
+    repositories { google(); mavenCentral() }
 }
 rootProject.name = "SkiTracker"
 include(":app", ":mobile")
 """)
 
-write_file("gradle.properties", r"""org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+wf("gradle.properties", r"""org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
 android.useAndroidX=true
 android.nonTransitiveRClass=true
 """)
 
-write_file("app/build.gradle.kts", r"""plugins {
+wf("app/build.gradle.kts", r"""plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
-
 android {
     namespace = "com.skitracker.wear"
     compileSdk = 34
-
     defaultConfig {
         applicationId = "com.skitracker.wear"
         minSdk = 30
@@ -104,33 +68,19 @@ android {
         versionCode = 1
         versionName = "1.0.0"
     }
-
     signingConfigs {
         create("release") {
             storeFile = rootProject.file("release.keystore")
             storePassword = "123456"
             keyAlias = "watchkey"
             keyPassword = "123456"
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = false
+            enableV1Signing = true; enableV2Signing = true; enableV3Signing = false
         }
     }
-
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
+    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("release") } }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
-
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.wear:wear:1.3.0")
@@ -138,7 +88,6 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.0")
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
 }
-
 tasks.configureEach {
     if (name == "assembleRelease") {
         dependsOn(":mobile:assembleRelease")
@@ -146,27 +95,23 @@ tasks.configureEach {
             val outDir = layout.buildDirectory.dir("outputs/apk/release").get().asFile
             outDir.mkdirs()
             val mobApk = rootProject.file("mobile/build/outputs/apk/release/mobile-release.apk")
-            if (mobApk.exists()) {
-                mobApk.copyTo(java.io.File(outDir, "mobile-release.apk"), overwrite = true)
-            }
+            if (mobApk.exists()) mobApk.copyTo(outDir.resolve("mobile-release.apk"), overwrite = true)
             val ks = rootProject.file("release.keystore")
             if (ks.exists() && rootProject.file(".need_keystore_export").exists()) {
-                ks.copyTo(java.io.File(outDir, "RENAME_TO_release.keystore.apk"), overwrite = true)
+                ks.copyTo(outDir.resolve("RENAME_TO_release.keystore.apk"), overwrite = true)
             }
         }
     }
 }
 """)
 
-write_file("mobile/build.gradle.kts", r"""plugins {
+wf("mobile/build.gradle.kts", r"""plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
-
 android {
     namespace = "com.skitracker.wear"
     compileSdk = 34
-
     defaultConfig {
         applicationId = "com.skitracker.wear"
         minSdk = 26
@@ -174,33 +119,19 @@ android {
         versionCode = 1
         versionName = "1.0.0"
     }
-
     signingConfigs {
         create("release") {
             storeFile = rootProject.file("release.keystore")
             storePassword = "123456"
             keyAlias = "watchkey"
             keyPassword = "123456"
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = false
+            enableV1Signing = true; enableV2Signing = true; enableV3Signing = false
         }
     }
-
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
+    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("release") } }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
-
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.0")
@@ -210,112 +141,67 @@ dependencies {
 
 make_icon("app/src/main/res/drawable-nodpi/ic_launcher.png")
 make_icon("mobile/src/main/res/drawable-nodpi/ic_launcher.png")
+wf("app/src/main/res/values/strings.xml", '<?xml version="1.0" encoding="utf-8"?>\n<resources><string name="app_name">Трекер</string></resources>\n')
+wf("mobile/src/main/res/values/strings.xml", '<?xml version="1.0" encoding="utf-8"?>\n<resources><string name="app_name">Трекер Мост</string></resources>\n')
 
-write_file("app/src/main/res/values/strings.xml", r"""<?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">Трекер</string></resources>
-""")
-
-write_file("mobile/src/main/res/values/strings.xml", r"""<?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">Трекер Мост</string></resources>
-""")
-
-# 2. Модуль телефона (:mobile)
-write_file("mobile/src/main/AndroidManifest.xml", r"""<?xml version="1.0" encoding="utf-8"?>
+# --- MOBILE ---
+wf("mobile/src/main/AndroidManifest.xml", r"""<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <application
-        android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
-        android:label="@string/app_name">
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" android:mimeType="*/*" />
-                <data android:scheme="file" android:mimeType="*/*" />
-            </intent-filter>
+    <application android:allowBackup="true" android:icon="@drawable/ic_launcher" android:label="@string/app_name">
+        <activity android:name=".MainActivity" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="content" android:mimeType="*/*" /><data android:scheme="file" android:mimeType="*/*" /></intent-filter>
         </activity>
-
         <service android:name=".PhoneWearService" android:exported="true">
-            <intent-filter>
-                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
-                <data android:scheme="wear" android:host="*" android:pathPrefix="/skitracker" />
-            </intent-filter>
+            <intent-filter><action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" /><data android:scheme="wear" android:host="*" android:pathPrefix="/skitracker" /></intent-filter>
         </service>
     </application>
 </manifest>
 """)
 
-write_file("mobile/src/main/java/com/skitracker/wear/PhoneWearService.kt", r"""package com.skitracker.wear
+wf("mobile/src/main/java/com/skitracker/wear/PhoneWearService.kt", r"""package com.skitracker.wear
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.ContentValues
-import android.content.Context
-import android.content.Intent
+import android.app.*
+import android.content.*
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
+import android.os.*
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.tasks.Tasks
-import com.google.android.gms.wearable.ChannelClient
-import com.google.android.gms.wearable.Wearable
-import com.google.android.gms.wearable.WearableListenerService
+import com.google.android.gms.wearable.*
 import java.io.File
 
 class PhoneWearService : WearableListenerService() {
-
     override fun onChannelOpened(channel: ChannelClient.Channel) {
         val path = channel.path
         if (!path.startsWith("/skitracker/fit/") && !path.startsWith("/skitracker/gpx/")) return
         val fileName = path.substringAfterLast('/').ifEmpty { "workout.fit" }
         val isFit = path.startsWith("/skitracker/fit/")
         val client = Wearable.getChannelClient(this)
-
         Thread {
             try {
                 val bytes = Tasks.await(client.getInputStream(channel)).use { it.readBytes() }
                 try { Tasks.await(client.close(channel)) } catch (_: Exception) {}
-                if (bytes.isNotEmpty()) {
-                    saveToDownloads(fileName, bytes, isFit)
-                    notifySaved(fileName, isFit)
-                }
-            } catch (_: Exception) {
-                try { client.close(channel) } catch (_: Exception) {}
-            }
+                if (bytes.isNotEmpty()) { saveToDownloads(fileName, bytes, isFit); notifySaved(fileName, isFit) }
+            } catch (_: Exception) { try { client.close(channel) } catch (_: Exception) {} }
         }.start()
     }
 
     private fun saveToDownloads(fileName: String, bytes: ByteArray, isFit: Boolean) {
         val mime = if (isFit) "application/octet-stream" else "application/gpx+xml"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
+            val v = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SkiTracker")
             }
-            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)?.let { uri ->
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            }
         } else {
-            val dir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "SkiTracker")
-            dir.mkdirs()
+            val dir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "SkiTracker").apply { mkdirs() }
             File(dir, fileName).writeBytes(bytes)
         }
     }
@@ -323,27 +209,19 @@ class PhoneWearService : WearableListenerService() {
     private fun notifySaved(fileName: String, isFit: Boolean) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val chId = "skitracker_sync"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(chId, "Синхронизация часов", NotificationManager.IMPORTANCE_DEFAULT))
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) nm.createNotificationChannel(NotificationChannel(chId, "Синхронизация часов", NotificationManager.IMPORTANCE_DEFAULT))
         val url = if (isFit) "https://fit.suunto.com" else "https://www.sports-tracker.com"
-        val pi = PendingIntent.getActivity(
-            this, fileName.hashCode(), Intent(Intent.ACTION_VIEW, Uri.parse(url)),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(this, chId)
-            .setSmallIcon(R.drawable.ic_launcher)
+        val pi = PendingIntent.getActivity(this, fileName.hashCode(), Intent(Intent.ACTION_VIEW, Uri.parse(url)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(this, chId).setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle("Сохранено в Downloads/SkiTracker")
             .setContentText("$fileName — нажмите, чтобы открыть Suunto")
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        try { nm.notify(fileName.hashCode(), notif) } catch (_: SecurityException) {}
+            .setContentIntent(pi).setAutoCancel(true).build()
+        try { nm.notify(fileName.hashCode(), n) } catch (_: SecurityException) {}
     }
 }
 """)
 
-write_file("mobile/src/main/java/com/skitracker/wear/MainActivity.kt", r"""package com.skitracker.wear
+wf("mobile/src/main/java/com/skitracker/wear/MainActivity.kt", r"""package com.skitracker.wear
 
 import android.Manifest
 import android.content.Intent
@@ -354,144 +232,91 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.Wearable
 
 class MainActivity : ComponentActivity() {
-
     private lateinit var statusView: TextView
-    private val pickGpx = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) sendGpxUriToWatch(uri, false)
-    }
+    private val pickGpx = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) sendGpx(uri, false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sharedUri = extractIncomingUri(intent)
-        if (sharedUri != null) {
-            sendGpxUriToWatch(sharedUri, true)
-            return
-        }
+        extractUri(intent)?.let { sendGpx(it, true); return }
 
         val dp = resources.displayMetrics.density
         val pad = (24 * dp).toInt()
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(0xFF111316.toInt())
-            setPadding(pad, (48 * dp).toInt(), pad, pad)
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(0xFF111316.toInt()); setPadding(pad, (48 * dp).toInt(), pad, pad)
         }
-        val title = TextView(this).apply {
-            text = "Трекер Мост (Suunto)"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, (12 * dp).toInt())
+        val title = TextView(this).apply { text = "Трекер Мост (Suunto)"; textSize = 22f; setTextColor(Color.WHITE); setPadding(0, 0, 0, (12 * dp).toInt()) }
+        statusView = TextView(this).apply { text = "Проверка связи с часами..."; textSize = 14f; setTextColor(0xFF94A3B8.toInt()); setPadding(0, 0, 0, (28 * dp).toInt()) }
+        fun btn(t: String, bg: Int, f: () -> Unit) = Button(this).apply {
+            text = t; setTextColor(Color.WHITE); setBackgroundColor(bg)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (52 * dp).toInt()).apply { bottomMargin = (14 * dp).toInt() }
+            setOnClickListener { f() }
         }
-        statusView = TextView(this).apply {
-            text = "Проверка связи с часами..."
-            textSize = 14f
-            setTextColor(0xFF94A3B8.toInt())
-            setPadding(0, 0, 0, (28 * dp).toInt())
-        }
-
-        fun makeBtn(label: String, bg: Int, onClick: () -> Unit) = Button(this).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setBackgroundColor(bg)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, (52 * dp).toInt()
-            ).apply { bottomMargin = (14 * dp).toInt() }
-            setOnClickListener { onClick() }
-        }
-
-        root.addView(title)
-        root.addView(statusView)
-        root.addView(makeBtn("Отправить .gpx трек на часы", 0xFF2563EB.toInt()) { pickGpx.launch(arrayOf("*/*")) })
-        root.addView(makeBtn("Открыть fit.suunto.com", 0xFF16A34A.toInt()) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://fit.suunto.com")))
-        })
-        root.addView(makeBtn("Обновить статус часов", 0xFF23272F.toInt()) { refreshWatchStatus() })
+        root.addView(title); root.addView(statusView)
+        root.addView(btn("Отправить .gpx трек на часы", 0xFF2563EB.toInt()) { pickGpx.launch(arrayOf("*/*")) })
+        root.addView(btn("Открыть fit.suunto.com", 0xFF16A34A.toInt()) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://fit.suunto.com"))) })
+        root.addView(btn("Обновить статус часов", 0xFF23272F.toInt()) { refreshStatus() })
         setContentView(root)
 
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        refreshWatchStatus()
+        refreshStatus()
     }
 
     @Suppress("DEPRECATION")
-    private fun extractIncomingUri(i: Intent?): Uri? {
-        if (i == null) return null
-        return when (i.action) {
-            Intent.ACTION_SEND -> i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-            Intent.ACTION_VIEW -> i.data
-            else -> null
-        }
+    private fun extractUri(i: Intent?): Uri? = when (i?.action) {
+        Intent.ACTION_SEND -> i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        Intent.ACTION_VIEW -> i.data
+        else -> null
     }
 
-    private fun refreshWatchStatus() {
-        Thread {
-            try {
-                val nodes = Tasks.await(Wearable.getNodeClient(this).connectedNodes)
-                val msg = if (nodes.isEmpty()) "Часы не подключены по Bluetooth"
-                else "Подключены: " + nodes.joinToString { it.displayName }
-                runOnUiThread { statusView.text = msg }
-            } catch (e: Exception) {
-                runOnUiThread { statusView.text = "Нет Wear OS сервиса: ${e.message}" }
-            }
-        }.start()
-    }
+    private fun refreshStatus() = Thread {
+        try {
+            val nodes = Tasks.await(Wearable.getNodeClient(this).connectedNodes)
+            val m = if (nodes.isEmpty()) "Часы не подключены по Bluetooth" else "Подключены: " + nodes.joinToString { it.displayName }
+            runOnUiThread { statusView.text = m }
+        } catch (e: Exception) { runOnUiThread { statusView.text = "Нет Wear OS сервиса: ${e.message}" } }
+    }.start()
 
-    private fun queryFileName(uri: Uri): String {
+    private fun sendGpx(uri: Uri, finishAfter: Boolean) {
         var name = "route.gpx"
         contentResolver.query(uri, null, null, null, null)?.use { c ->
             val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) ?: name
         }
-        return name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-    }
-
-    private fun sendGpxUriToWatch(uri: Uri, finishAfter: Boolean) {
-        val fileName = queryFileName(uri)
+        val safe = name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         Thread {
             try {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Пустой файл")
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("Пустой файл")
                 val nodes = Tasks.await(Wearable.getNodeClient(this).connectedNodes)
                 if (nodes.isEmpty()) throw IllegalStateException("Часы не найдены")
                 val cc = Wearable.getChannelClient(this)
-                for (node in nodes) {
-                    val ch = Tasks.await(cc.openChannel(node.id, "/skitracker/gpx/$fileName"))
+                for (n in nodes) {
+                    val ch = Tasks.await(cc.openChannel(n.id, "/skitracker/gpx/$safe"))
                     Tasks.await(cc.getOutputStream(ch)).use { it.write(bytes); it.flush() }
                     try { Tasks.await(cc.close(ch)) } catch (_: Exception) {}
                 }
-                runOnUiThread {
-                    Toast.makeText(this, "Трек отправлен на часы: $fileName", Toast.LENGTH_LONG).show()
-                    if (finishAfter) finish()
-                }
+                runOnUiThread { Toast.makeText(this, "Трек отправлен на часы: $safe", Toast.LENGTH_LONG).show(); if (finishAfter) finish() }
             } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this, "Ошибка отправки: ${e.message}", Toast.LENGTH_LONG).show()
-                    if (finishAfter) finish()
-                }
+                runOnUiThread { Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show(); if (finishAfter) finish() }
             }
         }.start()
     }
 }
 """)
 
-# 3. Модуль часов (:app)
-write_file("app/src/main/AndroidManifest.xml", r"""<?xml version="1.0" encoding="utf-8"?>
+# --- WEAR (:app) ---
+wf("app/src/main/AndroidManifest.xml", r"""<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.type.watch" />
-
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -501,43 +326,21 @@ write_file("app/src/main/AndroidManifest.xml", r"""<?xml version="1.0" encoding=
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <application
-        android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
-        android:label="@string/app_name">
-
+    <application android:allowBackup="true" android:icon="@drawable/ic_launcher" android:label="@string/app_name">
         <uses-library android:name="com.google.android.wearable" android:required="false" />
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleInstance"
-            android:label="@string/app_name"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleInstance" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
-
-        <service
-            android:name=".TrackerService"
-            android:exported="false"
-            android:foregroundServiceType="location|health" />
-
+        <service android:name=".TrackerService" android:exported="false" android:foregroundServiceType="location|health" />
         <service android:name=".WatchGpxListenerService" android:exported="true">
-            <intent-filter>
-                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
-                <data android:scheme="wear" android:host="*" android:pathPrefix="/skitracker/gpx" />
-            </intent-filter>
+            <intent-filter><action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" /><data android:scheme="wear" android:host="*" android:pathPrefix="/skitracker/gpx" /></intent-filter>
         </service>
     </application>
 </manifest>
 """)
 
-write_file("app/src/main/java/com/skitracker/wear/ModelsAndStorage.kt", r"""package com.skitracker.wear
+wf("app/src/main/java/com/skitracker/wear/ModelsAndStorage.kt", r"""package com.skitracker.wear
 
 import android.content.Context
 import java.io.File
@@ -545,348 +348,188 @@ import java.util.Locale
 import kotlin.math.*
 
 enum class SportType(val title: String, val fitCode: Int, val defaultKmh: Boolean) {
-    SKI_XC("Лыжные гонки", 12, false),
-    KAYAK("Байдарка", 41, true),
-    RUN("Бег на улице", 1, false),
-    HIKE("Поход", 17, false);
-    companion object {
-        fun fromName(s: String): SportType = values().firstOrNull { it.name == s } ?: SKI_XC
-    }
+    SKI_XC("Лыжные гонки", 12, false), KAYAK("Байдарка", 41, true), RUN("Бег на улице", 1, false), HIKE("Поход", 17, false);
+    companion object { fun fromName(s: String) = values().firstOrNull { it.name == s } ?: SKI_XC }
 }
 
 data class LatLon(val lat: Double, val lon: Double)
-
-data class TrackPoint(
-    val tMs: Long, val lat: Double, val lon: Double, val altM: Double,
-    val hr: Int, val cad: Int, val speedMs: Float, val distM: Double
-)
-
-data class WorkoutSummary(
-    val id: String, val startMs: Long, val elapsedMs: Long, val activeMs: Long,
-    val distM: Double, val avgHr: Int, val maxHr: Int, val ascentM: Double,
-    val descentM: Double, val sport: SportType, val synced: Boolean, val zoneSec: IntArray
-)
-
+data class TrackPoint(val tMs: Long, val lat: Double, val lon: Double, val altM: Double, val hr: Int, val cad: Int, val speedMs: Float, val distM: Double)
+data class WorkoutSummary(val id: String, val startMs: Long, val elapsedMs: Long, val activeMs: Long, val distM: Double, val avgHr: Int, val maxHr: Int, val ascentM: Double, val descentM: Double, val sport: SportType, val synced: Boolean, val zoneSec: IntArray)
 data class PreloadedRoute(val id: String, val name: String, val points: List<LatLon>, val totalDistM: Double)
 
 object HrZones {
-    fun zoneOf(hr: Int, maxHr: Int = 190): Int {
-        if (hr <= 0) return 0
-        val pct = hr * 100 / maxHr
-        return when { pct < 60 -> 1; pct < 70 -> 2; pct < 80 -> 3; pct < 90 -> 4; else -> 5 }
-    }
-    fun colorOf(zone: Int): Int = when (zone) {
-        1 -> 0xFF38BDF8.toInt(); 2 -> 0xFF2DD4BF.toInt(); 3 -> 0xFF22C55E.toInt()
-        4 -> 0xFFF59E0B.toInt(); 5 -> 0xFFEF4444.toInt(); else -> 0xFF64748B.toInt()
-    }
+    fun zoneOf(hr: Int, maxHr: Int = 190): Int = if (hr <= 0) 0 else when (hr * 100 / maxHr) { in 0..59 -> 1; in 60..69 -> 2; in 70..79 -> 3; in 80..89 -> 4; else -> 5 }
+    fun colorOf(z: Int): Int = when (z) { 1 -> 0xFF38BDF8.toInt(); 2 -> 0xFF2DD4BF.toInt(); 3 -> 0xFF22C55E.toInt(); 4 -> 0xFFF59E0B.toInt(); 5 -> 0xFFEF4444.toInt(); else -> 0xFF64748B.toInt() }
 }
 
 object GeoMath {
-    fun distMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+    fun distM(a1: Double, o1: Double, a2: Double, o2: Double): Double {
+        val dA = Math.toRadians(a2 - a1); val dO = Math.toRadians(o2 - o1)
+        val a = sin(dA / 2).pow(2) + cos(Math.toRadians(a1)) * cos(Math.toRadians(a2)) * sin(dO / 2).pow(2)
         return 12742000.0 * atan2(sqrt(a), sqrt(1 - a))
     }
-    fun routeLength(pts: List<LatLon>): Double {
-        var sum = 0.0
-        for (i in 1 until pts.size) sum += distMeters(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon)
-        return sum
-    }
+    fun routeLen(pts: List<LatLon>): Double { var s = 0.0; for (i in 1 until pts.size) s += distM(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon); return s }
 }
 
 object WorkoutStore {
-    private fun workoutsDir(ctx: Context) = File(ctx.filesDir, "workouts").apply { mkdirs() }
-    fun routesDir(ctx: Context) = File(ctx.filesDir, "routes").apply { mkdirs() }
-    private fun draftCsv(ctx: Context) = File(ctx.filesDir, "draft.csv")
-    private fun draftMeta(ctx: Context) = File(ctx.filesDir, "draft.meta")
+    private fun wDir(c: Context) = File(c.filesDir, "workouts").apply { mkdirs() }
+    fun routesDir(c: Context) = File(c.filesDir, "routes").apply { mkdirs() }
+    private fun dCsv(c: Context) = File(c.filesDir, "draft.csv")
+    private fun dMeta(c: Context) = File(c.filesDir, "draft.meta")
 
-    fun startDraft(ctx: Context, sport: SportType, startMs: Long) {
-        draftCsv(ctx).writeText("")
-        draftMeta(ctx).writeText("${sport.name}|$startMs|0|0|0|0\n")
+    fun startDraft(c: Context, sp: SportType, startMs: Long) { dCsv(c).writeText(""); dMeta(c).writeText("${sp.name}|$startMs|0|0|0|0\n") }
+    fun appendDraftPoint(c: Context, p: TrackPoint, actMs: Long, asc: Double, desc: Double, z: IntArray) {
+        dCsv(c).appendText(String.format(Locale.US, "%d,%.7f,%.7f,%.1f,%d,%d,%.2f,%.2f\n", p.tMs, p.lat, p.lon, p.altM, p.hr, p.cad, p.speedMs, p.distM))
+        val prev = dMeta(c).takeIf { it.exists() }?.readText()?.trim()?.split("|")
+        dMeta(c).writeText(String.format(Locale.US, "%s|%s|%d|%.1f|%.1f|%s\n", prev?.getOrNull(0) ?: "SKI_XC", prev?.getOrNull(1) ?: p.tMs, actMs, asc, desc, z.joinToString(",")))
     }
+    fun hasDraft(c: Context) = dCsv(c).let { it.exists() && it.length() > 40 }
+    fun clearDraft(c: Context) { dCsv(c).delete(); dMeta(c).delete() }
 
-    fun appendDraftPoint(ctx: Context, p: TrackPoint, activeMs: Long, asc: Double, desc: Double, zSec: IntArray) {
-        draftCsv(ctx).appendText(String.format(
-            Locale.US, "%d,%.7f,%.7f,%.1f,%d,%d,%.2f,%.2f\n",
-            p.tMs, p.lat, p.lon, p.altM, p.hr, p.cad, p.speedMs, p.distM
-        ))
-        val prev = draftMeta(ctx).takeIf { it.exists() }?.readText()?.trim()?.split("|")
-        val sName = prev?.getOrNull(0) ?: SportType.SKI_XC.name
-        val sMs = prev?.getOrNull(1) ?: p.tMs.toString()
-        draftMeta(ctx).writeText(
-            String.format(Locale.US, "%s|%s|%d|%.1f|%.1f|%s\n", sName, sMs, activeMs, asc, desc, zSec.joinToString(","))
-        )
-    }
-
-    fun hasDraft(ctx: Context): Boolean = draftCsv(ctx).let { it.exists() && it.length() > 40 }
-    fun clearDraft(ctx: Context) { draftCsv(ctx).delete(); draftMeta(ctx).delete() }
-
-    fun recoverDraftAsWorkout(ctx: Context): WorkoutSummary? {
-        if (!hasDraft(ctx)) return null
-        val meta = draftMeta(ctx).takeIf { it.exists() }?.readText()?.trim()?.split("|") ?: return null
-        val sport = SportType.fromName(meta.getOrElse(0) { "SKI_XC" })
-        val startMs = meta.getOrNull(1)?.toLongOrNull() ?: System.currentTimeMillis()
-        val activeMs = meta.getOrNull(2)?.toLongOrNull() ?: 0L
-        val asc = meta.getOrNull(3)?.toDoubleOrNull() ?: 0.0
-        val desc = meta.getOrNull(4)?.toDoubleOrNull() ?: 0.0
-        val zones = IntArray(5)
-        meta.getOrNull(5)?.split(",")?.forEachIndexed { i, s -> if (i < 5) zones[i] = s.toIntOrNull() ?: 0 }
-        val pts = loadPointsFromFile(draftCsv(ctx))
-        if (pts.isEmpty()) { clearDraft(ctx); return null }
+    fun recoverDraft(c: Context): WorkoutSummary? {
+        if (!hasDraft(c)) return null
+        val m = dMeta(c).takeIf { it.exists() }?.readText()?.trim()?.split("|") ?: return null
+        val pts = loadCsv(dCsv(c)); if (pts.isEmpty()) { clearDraft(c); return null }
+        val sp = SportType.fromName(m.getOrElse(0) { "SKI_XC" })
+        val st = m.getOrNull(1)?.toLongOrNull() ?: System.currentTimeMillis()
+        val act = (m.getOrNull(2)?.toLongOrNull() ?: 0L).coerceAtLeast(1000L)
+        val z = IntArray(5); m.getOrNull(5)?.split(",")?.forEachIndexed { i, v -> if (i < 5) z[i] = v.toIntOrNull() ?: 0 }
         val hrs = pts.map { it.hr }.filter { it > 0 }
-        val summary = WorkoutSummary(
-            id = "w_$startMs", startMs = startMs,
-            elapsedMs = (pts.last().tMs - startMs).coerceAtLeast(activeMs),
-            activeMs = activeMs.coerceAtLeast(1000L), distM = pts.last().distM,
-            avgHr = if (hrs.isNotEmpty()) hrs.average().roundToInt() else 0,
-            maxHr = hrs.maxOrNull() ?: 0, ascentM = asc, descentM = desc,
-            sport = sport, synced = false, zoneSec = zones
-        )
-        saveWorkout(ctx, summary, pts)
-        clearDraft(ctx)
-        return summary
+        val s = WorkoutSummary("w_$st", st, (pts.last().tMs - st).coerceAtLeast(act), act, pts.last().distM, if (hrs.isNotEmpty()) hrs.average().roundToInt() else 0, hrs.maxOrNull() ?: 0, m.getOrNull(3)?.toDoubleOrNull() ?: 0.0, m.getOrNull(4)?.toDoubleOrNull() ?: 0.0, sp, false, z)
+        saveWorkout(c, s, pts); clearDraft(c); return s
     }
 
-    fun saveWorkout(ctx: Context, s: WorkoutSummary, pts: List<TrackPoint>) {
-        val sb = StringBuilder(pts.size * 56)
-        for (p in pts) {
-            sb.append(String.format(
-                Locale.US, "%d,%.7f,%.7f,%.1f,%d,%d,%.2f,%.2f\n",
-                p.tMs, p.lat, p.lon, p.altM, p.hr, p.cad, p.speedMs, p.distM
-            ))
-        }
-        File(workoutsDir(ctx), "${s.id}.csv").writeText(sb.toString())
-        writeMeta(ctx, s)
+    fun saveWorkout(c: Context, s: WorkoutSummary, pts: List<TrackPoint>) {
+        val sb = StringBuilder(pts.size * 54)
+        for (p in pts) sb.append(String.format(Locale.US, "%d,%.7f,%.7f,%.1f,%d,%d,%.2f,%.2f\n", p.tMs, p.lat, p.lon, p.altM, p.hr, p.cad, p.speedMs, p.distM))
+        File(wDir(c), "${s.id}.csv").writeText(sb.toString()); writeMeta(c, s)
     }
 
-    fun writeMeta(ctx: Context, s: WorkoutSummary) {
-        File(workoutsDir(ctx), "${s.id}.meta").writeText(String.format(
-            Locale.US, "%s|%d|%d|%d|%.2f|%d|%d|%.1f|%.1f|%s|%d|%s\n",
-            s.id, s.startMs, s.elapsedMs, s.activeMs, s.distM, s.avgHr, s.maxHr,
-            s.ascentM, s.descentM, s.sport.name, if (s.synced) 1 else 0, s.zoneSec.joinToString(",")
-        ))
-    }
+    fun writeMeta(c: Context, s: WorkoutSummary) = File(wDir(c), "${s.id}.meta").writeText(
+        String.format(Locale.US, "%s|%d|%d|%d|%.2f|%d|%d|%.1f|%.1f|%s|%d|%s\n", s.id, s.startMs, s.elapsedMs, s.activeMs, s.distM, s.avgHr, s.maxHr, s.ascentM, s.descentM, s.sport.name, if (s.synced) 1 else 0, s.zoneSec.joinToString(","))
+    )
 
-    fun markSynced(ctx: Context, id: String) {
-        listWorkouts(ctx).firstOrNull { it.id == id }?.let { writeMeta(ctx, it.copy(synced = true)) }
-    }
-
-    fun deleteWorkout(ctx: Context, id: String) {
-        File(workoutsDir(ctx), "$id.meta").delete()
-        File(workoutsDir(ctx), "$id.csv").delete()
-    }
-
-    fun listWorkouts(ctx: Context): List<WorkoutSummary> {
-        val metas = workoutsDir(ctx).listFiles { f -> f.name.endsWith(".meta") } ?: return emptyList()
-        return metas.mapNotNull { parseMeta(it) }.sortedByDescending { it.startMs }
-    }
+    fun markSynced(c: Context, id: String) = listWorkouts(c).firstOrNull { it.id == id }?.let { writeMeta(c, it.copy(synced = true)) }
+    fun deleteWorkout(c: Context, id: String) { File(wDir(c), "$id.meta").delete(); File(wDir(c), "$id.csv").delete() }
+    fun listWorkouts(c: Context) = (wDir(c).listFiles { f -> f.name.endsWith(".meta") } ?: emptyArray()).mapNotNull { parseMeta(it) }.sortedByDescending { it.startMs }
+    fun loadPoints(c: Context, id: String) = loadCsv(File(wDir(c), "$id.csv"))
 
     private fun parseMeta(f: File): WorkoutSummary? = try {
-        val p = f.readText().trim().split("|")
-        val z = IntArray(5)
+        val p = f.readText().trim().split("|"); val z = IntArray(5)
         p.getOrNull(11)?.split(",")?.forEachIndexed { i, v -> if (i < 5) z[i] = v.toIntOrNull() ?: 0 }
-        WorkoutSummary(
-            p[0], p[1].toLong(), p[2].toLong(), p[3].toLong(), p[4].toDouble(),
-            p[5].toInt(), p[6].toInt(), p[7].toDouble(), p[8].toDouble(),
-            SportType.fromName(p[9]), p[10] == "1", z
-        )
+        WorkoutSummary(p[0], p[1].toLong(), p[2].toLong(), p[3].toLong(), p[4].toDouble(), p[5].toInt(), p[6].toInt(), p[7].toDouble(), p[8].toDouble(), SportType.fromName(p[9]), p[10] == "1", z)
     } catch (_: Exception) { null }
 
-    fun loadWorkoutPoints(ctx: Context, id: String): List<TrackPoint> =
-        loadPointsFromFile(File(workoutsDir(ctx), "$id.csv"))
-
-    private fun loadPointsFromFile(f: File): List<TrackPoint> {
+    private fun loadCsv(f: File): List<TrackPoint> {
         if (!f.exists()) return emptyList()
         val out = ArrayList<TrackPoint>()
-        f.forEachLine { line ->
-            val p = line.split(",")
-            if (p.size >= 8) try {
-                out.add(TrackPoint(
-                    p[0].toLong(), p[1].toDouble(), p[2].toDouble(), p[3].toDouble(),
-                    p[4].toInt(), p[5].toInt(), p[6].toFloat(), p[7].toDouble()
-                ))
-            } catch (_: Exception) {}
+        f.forEachLine { l ->
+            val p = l.split(",")
+            if (p.size >= 8) try { out.add(TrackPoint(p[0].toLong(), p[1].toDouble(), p[2].toDouble(), p[3].toDouble(), p[4].toInt(), p[5].toInt(), p[6].toFloat(), p[7].toDouble())) } catch (_: Exception) {}
         }
         return out
     }
 
-    fun listRoutes(ctx: Context): List<PreloadedRoute> {
+    fun listRoutes(c: Context): List<PreloadedRoute> {
         val out = ArrayList<PreloadedRoute>()
-        val files = routesDir(ctx).listFiles { f -> f.name.endsWith(".gpx", true) } ?: emptyArray()
-        for (f in files.sortedByDescending { it.lastModified() }) {
-            val pts = parseGpxPoints(f.readText())
-            if (pts.size >= 2) out.add(PreloadedRoute(f.name, f.nameWithoutExtension, pts, GeoMath.routeLength(pts)))
+        (routesDir(c).listFiles { f -> f.name.endsWith(".gpx", true) } ?: emptyArray()).sortedByDescending { it.lastModified() }.forEach { f ->
+            val pts = parseGpx(f.readText()); if (pts.size >= 2) out.add(PreloadedRoute(f.name, f.nameWithoutExtension, pts, GeoMath.routeLen(pts)))
         }
         return out
     }
 
-    fun routeFromWorkout(ctx: Context, s: WorkoutSummary): PreloadedRoute? {
-        val pts = loadWorkoutPoints(ctx, s.id)
-            .filter { !it.lat.isNaN() && !it.lon.isNaN() && (it.lat != 0.0 || it.lon != 0.0) }
-            .map { LatLon(it.lat, it.lon) }
-        if (pts.size < 2) return null
-        val lbl = "${s.sport.title} (${String.format(Locale.US, "%.1f", s.distM / 1000.0)} км)"
-        return PreloadedRoute(s.id, lbl, pts, GeoMath.routeLength(pts))
+    fun routeFromWorkout(c: Context, s: WorkoutSummary): PreloadedRoute? {
+        val pts = loadPoints(c, s.id).filter { !it.lat.isNaN() && !it.lon.isNaN() && (it.lat != 0.0 || it.lon != 0.0) }.map { LatLon(it.lat, it.lon) }
+        return if (pts.size < 2) null else PreloadedRoute(s.id, "${s.sport.title} (${String.format(Locale.US, "%.1f", s.distM / 1000.0)} км)", pts, GeoMath.routeLen(pts))
     }
 
-    fun parseGpxPoints(xml: String): List<LatLon> {
+    fun parseGpx(xml: String): List<LatLon> {
         val pts = ArrayList<LatLon>()
-        val rx = Regex("lat\\s*=\\s*[\"']([-0-9.]+)[\"'][^>]*lon\\s*=\\s*[\"']([-0-9.]+)[\"']")
-        for (m in rx.findAll(xml)) {
-            val lat = m.groupValues[1].toDoubleOrNull(); val lon = m.groupValues[2].toDoubleOrNull()
-            if (lat != null && lon != null) pts.add(LatLon(lat, lon))
-        }
+        val rx1 = Regex("lat\\s*=\\s*[\"']([-0-9.]+)[\"'][^>]*lon\\s*=\\s*[\"']([-0-9.]+)[\"']")
+        for (m in rx1.findAll(xml)) { val a = m.groupValues[1].toDoubleOrNull(); val o = m.groupValues[2].toDoubleOrNull(); if (a != null && o != null) pts.add(LatLon(a, o)) }
         if (pts.isEmpty()) {
             val rx2 = Regex("lon\\s*=\\s*[\"']([-0-9.]+)[\"'][^>]*lat\\s*=\\s*[\"']([-0-9.]+)[\"']")
-            for (m in rx2.findAll(xml)) {
-                val lon = m.groupValues[1].toDoubleOrNull(); val lat = m.groupValues[2].toDoubleOrNull()
-                if (lat != null && lon != null) pts.add(LatLon(lat, lon))
-            }
+            for (m in rx2.findAll(xml)) { val o = m.groupValues[1].toDoubleOrNull(); val a = m.groupValues[2].toDoubleOrNull(); if (a != null && o != null) pts.add(LatLon(a, o)) }
         }
         return pts
     }
 }
 """)
 
-write_file("app/src/main/java/com/skitracker/wear/Exporters.kt", r"""package com.skitracker.wear
+wf("app/src/main/java/com/skitracker/wear/Exporters.kt", r"""package com.skitracker.wear
 
 import android.content.Context
 import com.google.android.gms.tasks.Tasks
-import com.google.android.gms.wearable.ChannelClient
-import com.google.android.gms.wearable.Wearable
-import com.google.android.gms.wearable.WearableListenerService
+import com.google.android.gms.wearable.*
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
-import kotlin.math.roundToInt
-import kotlin.math.roundToLong
+import java.util.*
+import kotlin.math.*
 
 object FitWriter {
-    private const val FIT_EPOCH_SEC = 631065600L
-    private val CRC_TABLE = intArrayOf(
-        0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
-        0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400
-    )
-
-    private fun crc16(data: ByteArray, offset: Int, len: Int): Int {
-        var crc = 0
-        for (i in offset until offset + len) {
-            val b = data[i].toInt() and 0xFF
-            var tmp = CRC_TABLE[crc and 0xF]
-            crc = ((crc ushr 4) and 0x0FFF) xor tmp xor CRC_TABLE[b and 0xF]
-            tmp = CRC_TABLE[crc and 0xF]
-            crc = ((crc ushr 4) and 0x0FFF) xor tmp xor CRC_TABLE[(b ushr 4) and 0xF]
+    private const val EPOCH = 631065600L
+    private val CRC = intArrayOf(0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400)
+    private fun crc16(d: ByteArray, len: Int): Int {
+        var c = 0
+        for (i in 0 until len) {
+            val b = d[i].toInt() and 0xFF
+            var t = CRC[c and 0xF]; c = ((c ushr 4) and 0x0FFF) xor t xor CRC[b and 0xF]
+            t = CRC[c and 0xF]; c = ((c ushr 4) and 0x0FFF) xor t xor CRC[(b ushr 4) and 0xF]
         }
-        return crc and 0xFFFF
+        return c and 0xFFFF
     }
-
     private fun ByteArrayOutputStream.u8(v: Int) = write(v and 0xFF)
     private fun ByteArrayOutputStream.u16(v: Int) { write(v and 0xFF); write((v ushr 8) and 0xFF) }
-    private fun ByteArrayOutputStream.u32(v: Long) {
-        write((v and 0xFF).toInt()); write(((v ushr 8) and 0xFF).toInt())
-        write(((v ushr 16) and 0xFF).toInt()); write(((v ushr 24) and 0xFF).toInt())
-    }
-    private fun ByteArrayOutputStream.s32(v: Int) = u32(v.toLong())
-    private fun fitTime(ms: Long) = ((ms / 1000L) - FIT_EPOCH_SEC).coerceAtLeast(0L)
-    private fun degToSemi(deg: Double) =
-        if (deg.isNaN() || deg == 0.0) 0x7FFFFFFF else (deg * (2147483648.0 / 180.0)).roundToInt()
+    private fun ByteArrayOutputStream.u32(v: Long) { write((v and 0xFF).toInt()); write(((v ushr 8) and 0xFF).toInt()); write(((v ushr 16) and 0xFF).toInt()); write(((v ushr 24) and 0xFF).toInt()) }
+    private fun ft(ms: Long) = ((ms / 1000L) - EPOCH).coerceAtLeast(0L)
+    private fun semi(deg: Double) = if (deg.isNaN() || deg == 0.0) 0x7FFFFFFF else (deg * (2147483648.0 / 180.0)).roundToInt()
+    private fun ByteArrayOutputStream.def(loc: Int, glob: Int, f: Array<IntArray>) { u8(0x40 or loc); u8(0); u8(0); u16(glob); u8(f.size); for (x in f) { u8(x[0]); u8(x[1]); u8(x[2]) } }
 
-    private fun ByteArrayOutputStream.defMsg(localNum: Int, globalNum: Int, fields: Array<IntArray>) {
-        u8(0x40 or (localNum and 0x0F)); u8(0); u8(0); u16(globalNum); u8(fields.size)
-        for (f in fields) { u8(f[0]); u8(f[1]); u8(f[2]) }
-    }
-
-    fun build(s: WorkoutSummary, points: List<TrackPoint>): ByteArray {
-        val body = ByteArrayOutputStream()
-        val startFit = fitTime(s.startMs)
-        val endFit = fitTime(if (points.isNotEmpty()) points.last().tMs else s.startMs + s.elapsedMs)
-
-        body.defMsg(0, 0, arrayOf(
-            intArrayOf(0, 1, 0x00), intArrayOf(1, 2, 0x84), intArrayOf(2, 2, 0x84),
-            intArrayOf(3, 4, 0x8C), intArrayOf(4, 4, 0x86)
-        ))
-        body.u8(0); body.u8(4); body.u16(255); body.u16(1); body.u32(123456L); body.u32(startFit)
-
-        body.defMsg(1, 21, arrayOf(
-            intArrayOf(253, 4, 0x86), intArrayOf(0, 1, 0x00), intArrayOf(1, 1, 0x00), intArrayOf(4, 1, 0x02)
-        ))
-        body.u8(1); body.u32(startFit); body.u8(0); body.u8(0); body.u8(0)
-
-        body.defMsg(2, 20, arrayOf(
-            intArrayOf(253, 4, 0x86), intArrayOf(0, 4, 0x85), intArrayOf(1, 4, 0x85),
-            intArrayOf(5, 4, 0x86), intArrayOf(78, 4, 0x86), intArrayOf(73, 4, 0x86),
-            intArrayOf(3, 1, 0x02), intArrayOf(4, 1, 0x02)
-        ))
-        for (p in points) {
-            body.u8(2); body.u32(fitTime(p.tMs)); body.s32(degToSemi(p.lat)); body.s32(degToSemi(p.lon))
-            body.u32((p.distM * 100.0).roundToLong().coerceAtLeast(0L))
-            body.u32(if (p.altM.isNaN()) 0xFFFFFFFFL else ((p.altM + 500.0) * 5.0).roundToLong().coerceAtLeast(0L))
-            body.u32((p.speedMs * 1000.0).roundToLong().coerceAtLeast(0L))
-            body.u8(if (p.hr in 1..254) p.hr else 0xFF)
-            body.u8(if (p.cad in 1..254) p.cad else 0xFF)
+    fun build(s: WorkoutSummary, pts: List<TrackPoint>): ByteArray {
+        val b = ByteArrayOutputStream()
+        val st = ft(s.startMs); val en = ft(if (pts.isNotEmpty()) pts.last().tMs else s.startMs + s.elapsedMs)
+        b.def(0, 0, arrayOf(intArrayOf(0, 1, 0x00), intArrayOf(1, 2, 0x84), intArrayOf(2, 2, 0x84), intArrayOf(3, 4, 0x8C), intArrayOf(4, 4, 0x86)))
+        b.u8(0); b.u8(4); b.u16(255); b.u16(1); b.u32(123456L); b.u32(st)
+        b.def(1, 21, arrayOf(intArrayOf(253, 4, 0x86), intArrayOf(0, 1, 0x00), intArrayOf(1, 1, 0x00), intArrayOf(4, 1, 0x02)))
+        b.u8(1); b.u32(st); b.u8(0); b.u8(0); b.u8(0)
+        b.def(2, 20, arrayOf(intArrayOf(253, 4, 0x86), intArrayOf(0, 4, 0x85), intArrayOf(1, 4, 0x85), intArrayOf(5, 4, 0x86), intArrayOf(78, 4, 0x86), intArrayOf(73, 4, 0x86), intArrayOf(3, 1, 0x02), intArrayOf(4, 1, 0x02)))
+        for (p in pts) {
+            b.u8(2); b.u32(ft(p.tMs)); b.u32(semi(p.lat).toLong()); b.u32(semi(p.lon).toLong())
+            b.u32((p.distM * 100.0).roundToLong().coerceAtLeast(0L))
+            b.u32(if (p.altM.isNaN()) 0xFFFFFFFFL else ((p.altM + 500.0) * 5.0).roundToLong().coerceAtLeast(0L))
+            b.u32((p.speedMs * 1000.0).roundToLong().coerceAtLeast(0L))
+            b.u8(if (p.hr in 1..254) p.hr else 0xFF); b.u8(if (p.cad in 1..254) p.cad else 0xFF)
         }
-        body.u8(1); body.u32(endFit); body.u8(0); body.u8(4); body.u8(0)
-
-        val distCm = (s.distM * 100.0).roundToLong().coerceAtLeast(0L)
-        val avgHr = if (s.avgHr in 1..254) s.avgHr else 0xFF
-        val maxHr = if (s.maxHr in 1..254) s.maxHr else 0xFF
-        val asc = s.ascentM.roundToInt().coerceIn(0, 65000)
-        val desc = s.descentM.roundToInt().coerceIn(0, 65000)
-
-        body.defMsg(3, 19, arrayOf(
-            intArrayOf(253, 4, 0x86), intArrayOf(2, 4, 0x86), intArrayOf(7, 4, 0x86),
-            intArrayOf(8, 4, 0x86), intArrayOf(9, 4, 0x86), intArrayOf(15, 1, 0x02),
-            intArrayOf(16, 1, 0x02), intArrayOf(21, 2, 0x84), intArrayOf(22, 2, 0x84), intArrayOf(25, 1, 0x00)
-        ))
-        body.u8(3); body.u32(endFit); body.u32(startFit); body.u32(s.elapsedMs); body.u32(s.activeMs)
-        body.u32(distCm); body.u8(avgHr); body.u8(maxHr); body.u16(asc); body.u16(desc); body.u8(s.sport.fitCode)
-
-        body.defMsg(4, 18, arrayOf(
-            intArrayOf(253, 4, 0x86), intArrayOf(2, 4, 0x86), intArrayOf(5, 1, 0x00), intArrayOf(6, 1, 0x00),
-            intArrayOf(7, 4, 0x86), intArrayOf(8, 4, 0x86), intArrayOf(9, 4, 0x86),
-            intArrayOf(16, 1, 0x02), intArrayOf(17, 1, 0x02), intArrayOf(22, 2, 0x84),
-            intArrayOf(23, 2, 0x84), intArrayOf(25, 2, 0x84), intArrayOf(26, 2, 0x84)
-        ))
-        body.u8(4); body.u32(endFit); body.u32(startFit); body.u8(s.sport.fitCode); body.u8(0)
-        body.u32(s.elapsedMs); body.u32(s.activeMs); body.u32(distCm)
-        body.u8(avgHr); body.u8(maxHr); body.u16(asc); body.u16(desc); body.u16(0); body.u16(1)
-
-        body.defMsg(5, 34, arrayOf(
-            intArrayOf(253, 4, 0x86), intArrayOf(0, 4, 0x86), intArrayOf(1, 2, 0x84),
-            intArrayOf(2, 1, 0x00), intArrayOf(3, 1, 0x00), intArrayOf(4, 1, 0x00)
-        ))
-        body.u8(5); body.u32(endFit); body.u32(s.activeMs); body.u16(1); body.u8(0); body.u8(26); body.u8(1)
-
-        val dataBytes = body.toByteArray()
+        b.u8(1); b.u32(en); b.u8(0); b.u8(4); b.u8(0)
+        val cm = (s.distM * 100.0).roundToLong().coerceAtLeast(0L)
+        val aHr = if (s.avgHr in 1..254) s.avgHr else 0xFF; val mHr = if (s.maxHr in 1..254) s.maxHr else 0xFF
+        val asc = s.ascentM.roundToInt().coerceIn(0, 65000); val dsc = s.descentM.roundToInt().coerceIn(0, 65000)
+        b.def(3, 19, arrayOf(intArrayOf(253, 4, 0x86), intArrayOf(2, 4, 0x86), intArrayOf(7, 4, 0x86), intArrayOf(8, 4, 0x86), intArrayOf(9, 4, 0x86), intArrayOf(15, 1, 0x02), intArrayOf(16, 1, 0x02), intArrayOf(21, 2, 0x84), intArrayOf(22, 2, 0x84), intArrayOf(25, 1, 0x00)))
+        b.u8(3); b.u32(en); b.u32(st); b.u32(s.elapsedMs); b.u32(s.activeMs); b.u32(cm); b.u8(aHr); b.u8(mHr); b.u16(asc); b.u16(dsc); b.u8(s.sport.fitCode)
+        b.def(4, 18, arrayOf(intArrayOf(253, 4, 0x86), intArrayOf(2, 4, 0x86), intArrayOf(5, 1, 0x00), intArrayOf(6, 1, 0x00), intArrayOf(7, 4, 0x86), intArrayOf(8, 4, 0x86), intArrayOf(9, 4, 0x86), intArrayOf(16, 1, 0x02), intArrayOf(17, 1, 0x02), intArrayOf(22, 2, 0x84), intArrayOf(23, 2, 0x84), intArrayOf(25, 2, 0x84), intArrayOf(26, 2, 0x84)))
+        b.u8(4); b.u32(en); b.u32(st); b.u8(s.sport.fitCode); b.u8(0); b.u32(s.elapsedMs); b.u32(s.activeMs); b.u32(cm); b.u8(aHr); b.u8(mHr); b.u16(asc); b.u16(dsc); b.u16(0); b.u16(1)
+        b.def(5, 34, arrayOf(intArrayOf(253, 4, 0x86), intArrayOf(0, 4, 0x86), intArrayOf(1, 2, 0x84), intArrayOf(2, 1, 0x00), intArrayOf(3, 1, 0x00), intArrayOf(4, 1, 0x00)))
+        b.u8(5); b.u32(en); b.u32(s.activeMs); b.u16(1); b.u8(0); b.u8(26); b.u8(1)
+        val data = b.toByteArray()
         val hdr = ByteArrayOutputStream().apply {
-            u8(14); u8(0x20); u16(2132); u32(dataBytes.size.toLong())
-            write(".FIT".toByteArray(Charsets.US_ASCII))
-            val h12 = toByteArray()
-            u16(crc16(h12, 0, 12))
+            u8(14); u8(0x20); u16(2132); u32(data.size.toLong()); write(".FIT".toByteArray(Charsets.US_ASCII))
+            val h12 = toByteArray(); u16(crc16(h12, 12))
         }.toByteArray()
-
-        val out = ByteArrayOutputStream(hdr.size + dataBytes.size + 2)
-        out.write(hdr); out.write(dataBytes)
-        val combined = out.toByteArray()
-        out.u16(crc16(combined, 0, combined.size))
+        val out = ByteArrayOutputStream(hdr.size + data.size + 2).apply { write(hdr); write(data) }
+        val comb = out.toByteArray(); out.u16(crc16(comb, comb.size))
         return out.toByteArray()
     }
 }
 
 object GpxWriter {
-    fun build(s: WorkoutSummary, points: List<TrackPoint>): ByteArray {
-        val df = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val sb = StringBuilder(points.size * 140 + 300)
+    fun build(s: WorkoutSummary, pts: List<TrackPoint>): ByteArray {
+        val df = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val sb = StringBuilder(pts.size * 130 + 256)
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<gpx version=\"1.1\" creator=\"SkiTracker\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v1\">\n")
         sb.append("<trk><name>${s.sport.title}</name><type>${s.sport.name}</type><trkseg>\n")
-        for (p in points) {
+        for (p in pts) {
             if (p.lat.isNaN() || p.lon.isNaN() || (p.lat == 0.0 && p.lon == 0.0)) continue
             sb.append(String.format(Locale.US, "<trkpt lat=\"%.7f\" lon=\"%.7f\">", p.lat, p.lon))
             if (!p.altM.isNaN()) sb.append(String.format(Locale.US, "<ele>%.1f</ele>", p.altM))
@@ -905,77 +548,52 @@ object GpxWriter {
 }
 
 object WatchTransfer {
-    fun fileNameFor(s: WorkoutSummary, ext: String): String {
-        val df = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
-        return "${s.sport.name.lowercase(Locale.US)}_${df.format(Date(s.startMs))}.$ext"
-    }
-
-    fun sendToPhone(ctx: Context, s: WorkoutSummary, asGpx: Boolean, onDone: (Boolean, String) -> Unit) {
-        Thread {
-            try {
-                val pts = WorkoutStore.loadWorkoutPoints(ctx, s.id)
-                val ext = if (asGpx) "gpx" else "fit"
-                val bytes = if (asGpx) GpxWriter.build(s, pts) else FitWriter.build(s, pts)
-                val fname = fileNameFor(s, ext)
-                val nodes = Tasks.await(Wearable.getNodeClient(ctx).connectedNodes)
-                if (nodes.isEmpty()) { onDone(false, "Телефон не подключен"); return@Thread }
-                val cc = Wearable.getChannelClient(ctx)
-                for (n in nodes) {
-                    val ch = Tasks.await(cc.openChannel(n.id, "/skitracker/$ext/$fname"))
-                    Tasks.await(cc.getOutputStream(ch)).use { it.write(bytes); it.flush() }
-                    try { Tasks.await(cc.close(ch)) } catch (_: Exception) {}
-                }
-                if (!asGpx) WorkoutStore.markSynced(ctx, s.id)
-                onDone(true, "Отправлено: $fname")
-            } catch (e: Exception) {
-                onDone(false, e.message ?: "Ошибка Bluetooth")
+    fun sendToPhone(ctx: Context, s: WorkoutSummary, asGpx: Boolean, onDone: (Boolean, String) -> Unit) = Thread {
+        try {
+            val pts = WorkoutStore.loadPoints(ctx, s.id)
+            val ext = if (asGpx) "gpx" else "fit"
+            val bytes = if (asGpx) GpxWriter.build(s, pts) else FitWriter.build(s, pts)
+            val fn = "${s.sport.name.lowercase(Locale.US)}_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date(s.startMs))}.$ext"
+            val nodes = Tasks.await(Wearable.getNodeClient(ctx).connectedNodes)
+            if (nodes.isEmpty()) { onDone(false, "Телефон не подключен"); return@Thread }
+            val cc = Wearable.getChannelClient(ctx)
+            for (n in nodes) {
+                val ch = Tasks.await(cc.openChannel(n.id, "/skitracker/$ext/$fn"))
+                Tasks.await(cc.getOutputStream(ch)).use { it.write(bytes); it.flush() }
+                try { Tasks.await(cc.close(ch)) } catch (_: Exception) {}
             }
-        }.start()
-    }
+            if (!asGpx) WorkoutStore.markSynced(ctx, s.id)
+            onDone(true, "Отправлено: $fn")
+        } catch (e: Exception) { onDone(false, e.message ?: "Ошибка Bluetooth") }
+    }.start()
 }
 
 class WatchGpxListenerService : WearableListenerService() {
     override fun onChannelOpened(channel: ChannelClient.Channel) {
         if (!channel.path.startsWith("/skitracker/gpx/")) return
-        val name = channel.path.substringAfterLast('/').ifEmpty { "route.gpx" }
-        val safeName = if (name.endsWith(".gpx", true)) name else "$name.gpx"
+        val n = channel.path.substringAfterLast('/').ifEmpty { "route.gpx" }
+        val safe = if (n.endsWith(".gpx", true)) n else "$n.gpx"
         val cc = Wearable.getChannelClient(this)
         Thread {
             try {
-                val bytes = Tasks.await(cc.getInputStream(channel)).use { it.readBytes() }
+                val b = Tasks.await(cc.getInputStream(channel)).use { it.readBytes() }
                 try { Tasks.await(cc.close(channel)) } catch (_: Exception) {}
-                if (bytes.isNotEmpty()) File(WorkoutStore.routesDir(this), safeName).writeBytes(bytes)
-            } catch (_: Exception) {
-                try { cc.close(channel) } catch (_: Exception) {}
-            }
+                if (b.isNotEmpty()) File(WorkoutStore.routesDir(this), safe).writeBytes(b)
+            } catch (_: Exception) { try { cc.close(channel) } catch (_: Exception) {} }
         }.start()
     }
 }
 """)
 
-write_file("app/src/main/java/com/skitracker/wear/TrackerService.kt", r"""package com.skitracker.wear
+wf("app/src/main/java/com/skitracker/wear/TrackerService.kt", r"""package com.skitracker.wear
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.app.Service
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Build
-import android.os.Handler
-import android.os.IBinder
-import android.os.Looper
-import android.os.PowerManager
+import android.app.*
+import android.content.*
+import android.content.pm.*
+import android.hardware.*
+import android.location.*
+import android.os.*
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.wear.ongoing.OngoingActivity
@@ -983,1119 +601,608 @@ import androidx.wear.ongoing.Status
 import kotlin.math.abs
 
 object TrackerState {
-    @Volatile var isWarmingUp = false
-    @Volatile var isRecording = false
-    @Volatile var isPaused = false
-    @Volatile var isAutoPaused = false
-    @Volatile var sport: SportType = SportType.SKI_XC
-    @Volatile var useKmh: Boolean = false
-    @Volatile var autoPauseEnabled: Boolean = false
-    @Volatile var preloadedRoute: PreloadedRoute? = null
-
-    @Volatile var gpsLocked = false
-    @Volatile var gpsAccuracyM: Float = 999f
-    @Volatile var curLat: Double = Double.NaN
-    @Volatile var curLon: Double = Double.NaN
-    @Volatile var curBearing: Float = 0f
-    @Volatile var curAltM: Double = Double.NaN
-    @Volatile var curHr: Int = 0
-    @Volatile var curCad: Int = 0
-    @Volatile var curSpeedMs: Float = 0f
-    @Volatile var distM: Double = 0.0
-    @Volatile var activeMs: Long = 0L
-    @Volatile var startMs: Long = 0L
-    @Volatile var ascentM: Double = 0.0
-    @Volatile var descentM: Double = 0.0
-
-    val zoneSec = IntArray(5)
-    val points = ArrayList<TrackPoint>()
+    @Volatile var isWarmingUp = false; @Volatile var isRecording = false
+    @Volatile var isPaused = false; @Volatile var isAutoPaused = false
+    @Volatile var sport = SportType.SKI_XC; @Volatile var useKmh = false
+    @Volatile var autoPauseEnabled = false; @Volatile var preloadedRoute: PreloadedRoute? = null
+    @Volatile var gpsLocked = false; @Volatile var gpsAccuracyM = 999f
+    @Volatile var curLat = Double.NaN; @Volatile var curLon = Double.NaN
+    @Volatile var curBearing = 0f; @Volatile var curAltM = Double.NaN
+    @Volatile var curHr = 0; @Volatile var curCad = 0; @Volatile var curSpeedMs = 0f
+    @Volatile var distM = 0.0; @Volatile var activeMs = 0L; @Volatile var startMs = 0L
+    @Volatile var ascentM = 0.0; @Volatile var descentM = 0.0
+    val zoneSec = IntArray(5); val points = ArrayList<TrackPoint>()
     var onUpdate: (() -> Unit)? = null
 }
 
 class TrackerService : Service(), LocationListener, SensorEventListener {
-
     companion object {
-        const val ACT_WARMUP = "ACT_WARMUP"
-        const val ACT_STOP_WARMUP = "ACT_STOP_WARMUP"
-        const val ACT_START = "ACT_START"
-        const val ACT_PAUSE = "ACT_PAUSE"
-        const val ACT_RESUME = "ACT_RESUME"
-        const val ACT_FINISH = "ACT_FINISH"
-        private const val NOTIF_ID = 42
-        private const val CH_ID = "skitracker_fg"
-
-        fun sendAction(ctx: Context, action: String) {
-            val i = Intent(ctx, TrackerService::class.java).setAction(action)
-            if (action == ACT_START && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
-            else ctx.startService(i)
+        const val ACT_WARMUP = "W"; const val ACT_STOP_WARMUP = "SW"; const val ACT_START = "S"
+        const val ACT_PAUSE = "P"; const val ACT_RESUME = "R"; const val ACT_FINISH = "F"
+        fun send(ctx: Context, a: String) {
+            val i = Intent(ctx, TrackerService::class.java).setAction(a)
+            if (a == ACT_START && Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
     }
-
-    private lateinit var locMgr: LocationManager
-    private lateinit var sensorMgr: SensorManager
+    private lateinit var locMgr: LocationManager; private lateinit var sMgr: SensorManager
     private var wakeLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var lastLoc: Location? = null; private var lastBaro = Double.NaN; private var baroRef = Double.NaN
+    private var baroOff = 0.0; private var baroCal = false
+    private val steps = ArrayDeque<Long>(); private val spds = ArrayDeque<Pair<Long, Double>>()
+    private var lowSpdSec = 0; private var lastTick = 0L
 
-    private var lastGpsLoc: Location? = null
-    private var lastBaroAlt = Double.NaN
-    private var baroRefAlt = Double.NaN
-    private var baroOffsetM = 0.0
-    private var baroCalibrated = false
-
-    private val stepTimes = ArrayDeque<Long>()
-    private val speedSamples = ArrayDeque<Pair<Long, Double>>()
-    private var lowSpeedSec = 0
-    private var lastTickMs = 0L
-
-    private val tickRunnable = object : Runnable {
+    private val tick = object : Runnable {
         override fun run() {
             if (!TrackerState.isRecording) return
-            val now = System.currentTimeMillis()
-            val dt = (now - lastTickMs).coerceIn(200L, 3000L)
-            lastTickMs = now
-
-            while (stepTimes.isNotEmpty() && now - stepTimes.first() > 15000L) stepTimes.removeFirst()
-            TrackerState.curCad = if (stepTimes.size >= 2) stepTimes.size * 4 else 0
-
-            while (speedSamples.size > 1 && now - speedSamples.first().first > 8000L) speedSamples.removeFirst()
-            TrackerState.curSpeedMs = if (speedSamples.size >= 2) {
-                val dDist = speedSamples.last().second - speedSamples.first().second
-                val dT = (speedSamples.last().first - speedSamples.first().first) / 1000.0
-                if (dT > 0.5) (dDist / dT).toFloat().coerceAtLeast(0f) else 0f
+            val now = System.currentTimeMillis(); val dt = (now - lastTick).coerceIn(200L, 3000L); lastTick = now
+            while (steps.isNotEmpty() && now - steps.first() > 15000L) steps.removeFirst()
+            TrackerState.curCad = if (steps.size >= 2) steps.size * 4 else 0
+            while (spds.size > 1 && now - spds.first().first > 8000L) spds.removeFirst()
+            TrackerState.curSpeedMs = if (spds.size >= 2) {
+                val dtS = (spds.last().first - spds.first().first) / 1000.0
+                if (dtS > 0.5) ((spds.last().second - spds.first().second) / dtS).toFloat().coerceAtLeast(0f) else 0f
             } else 0f
-
             if (TrackerState.autoPauseEnabled && !TrackerState.isPaused && TrackerState.gpsLocked) {
-                if (TrackerState.curSpeedMs < 0.45f) {
-                    if (++lowSpeedSec >= 5) TrackerState.isAutoPaused = true
-                } else { lowSpeedSec = 0; TrackerState.isAutoPaused = false }
-            } else {
-                TrackerState.isAutoPaused = false
-            }
-
+                if (TrackerState.curSpeedMs < 0.45f) { if (++lowSpdSec >= 5) TrackerState.isAutoPaused = true } else { lowSpdSec = 0; TrackerState.isAutoPaused = false }
+            } else TrackerState.isAutoPaused = false
             if (!TrackerState.isPaused && !TrackerState.isAutoPaused) {
                 TrackerState.activeMs += dt
-                val z = HrZones.zoneOf(TrackerState.curHr)
-                if (z in 1..5) TrackerState.zoneSec[z - 1] += (dt / 1000L).toInt().coerceAtLeast(1)
-                val p = TrackPoint(
-                    now, TrackerState.curLat, TrackerState.curLon, TrackerState.curAltM,
-                    TrackerState.curHr, TrackerState.curCad, TrackerState.curSpeedMs, TrackerState.distM
-                )
+                val z = HrZones.zoneOf(TrackerState.curHr); if (z in 1..5) TrackerState.zoneSec[z - 1] += (dt / 1000L).toInt().coerceAtLeast(1)
+                val p = TrackPoint(now, TrackerState.curLat, TrackerState.curLon, TrackerState.curAltM, TrackerState.curHr, TrackerState.curCad, TrackerState.curSpeedMs, TrackerState.distM)
                 synchronized(TrackerState.points) { TrackerState.points.add(p) }
-                WorkoutStore.appendDraftPoint(
-                    this@TrackerService, p, TrackerState.activeMs,
-                    TrackerState.ascentM, TrackerState.descentM, TrackerState.zoneSec
-                )
+                WorkoutStore.appendDraftPoint(this@TrackerService, p, TrackerState.activeMs, TrackerState.ascentM, TrackerState.descentM, TrackerState.zoneSec)
             }
-            TrackerState.onUpdate?.invoke()
-            handler.postDelayed(this, 1000L)
+            TrackerState.onUpdate?.invoke(); handler.postDelayed(this, 1000L)
         }
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        locMgr = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        sensorMgr = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    }
+    override fun onCreate() { super.onCreate(); locMgr = getSystemService(LOCATION_SERVICE) as LocationManager; sMgr = getSystemService(SENSOR_SERVICE) as SensorManager }
+    override fun onBind(i: Intent?): IBinder? = null
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACT_WARMUP -> if (!TrackerState.isRecording) { TrackerState.isWarmingUp = true; registerSensors() }
-            ACT_STOP_WARMUP -> if (!TrackerState.isRecording) stopEverything()
-            ACT_START -> beginRecording()
+    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        when (i?.action) {
+            ACT_WARMUP -> if (!TrackerState.isRecording) { TrackerState.isWarmingUp = true; regSensors() }
+            ACT_STOP_WARMUP -> if (!TrackerState.isRecording) stopAll()
+            ACT_START -> beginRec()
             ACT_PAUSE -> { TrackerState.isPaused = true; TrackerState.onUpdate?.invoke() }
-            ACT_RESUME -> {
-                TrackerState.isPaused = false; TrackerState.isAutoPaused = false
-                lastTickMs = System.currentTimeMillis(); TrackerState.onUpdate?.invoke()
-            }
-            ACT_FINISH -> finishAndSave()
+            ACT_RESUME -> { TrackerState.isPaused = false; TrackerState.isAutoPaused = false; lastTick = System.currentTimeMillis(); TrackerState.onUpdate?.invoke() }
+            ACT_FINISH -> finishRec()
         }
         return START_STICKY
     }
 
-    private fun beginRecording() {
+    private fun beginRec() {
         if (TrackerState.isRecording) return
-        startForegroundSafe()
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SkiTracker::Rec").apply { acquire(6 * 3600_000L) }
-        TrackerState.isRecording = true; TrackerState.isWarmingUp = false
-        TrackerState.isPaused = false; TrackerState.isAutoPaused = false
-        TrackerState.startMs = System.currentTimeMillis()
-        TrackerState.activeMs = 0L; TrackerState.distM = 0.0
-        TrackerState.ascentM = 0.0; TrackerState.descentM = 0.0; TrackerState.curSpeedMs = 0f
-        TrackerState.zoneSec.fill(0)
+        startFg()
+        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SkiTracker::Rec").apply { acquire(6 * 3600_000L) }
+        TrackerState.isRecording = true; TrackerState.isWarmingUp = false; TrackerState.isPaused = false; TrackerState.isAutoPaused = false
+        TrackerState.startMs = System.currentTimeMillis(); TrackerState.activeMs = 0L; TrackerState.distM = 0.0
+        TrackerState.ascentM = 0.0; TrackerState.descentM = 0.0; TrackerState.curSpeedMs = 0f; TrackerState.zoneSec.fill(0)
         synchronized(TrackerState.points) { TrackerState.points.clear() }
-        lastGpsLoc = null; baroCalibrated = false; baroRefAlt = Double.NaN
-        stepTimes.clear(); speedSamples.clear(); lowSpeedSec = 0
-
+        lastLoc = null; baroCal = false; baroRef = Double.NaN; steps.clear(); spds.clear(); lowSpdSec = 0
         WorkoutStore.startDraft(this, TrackerState.sport, TrackerState.startMs)
-        registerSensors()
-        lastTickMs = System.currentTimeMillis()
-        handler.removeCallbacks(tickRunnable)
-        handler.postDelayed(tickRunnable, 1000L)
-        TrackerState.onUpdate?.invoke()
+        regSensors(); lastTick = System.currentTimeMillis()
+        handler.removeCallbacks(tick); handler.postDelayed(tick, 1000L); TrackerState.onUpdate?.invoke()
     }
 
-    private fun finishAndSave() {
-        handler.removeCallbacks(tickRunnable)
-        val ptsCopy = synchronized(TrackerState.points) { TrackerState.points.toList() }
-        val elapsed = (System.currentTimeMillis() - TrackerState.startMs).coerceAtLeast(TrackerState.activeMs)
-        val hrs = ptsCopy.map { it.hr }.filter { it > 0 }
-        val summary = WorkoutSummary(
-            "w_${TrackerState.startMs}", TrackerState.startMs, elapsed,
-            TrackerState.activeMs.coerceAtLeast(1000L), TrackerState.distM,
-            if (hrs.isNotEmpty()) hrs.average().toInt() else 0, hrs.maxOrNull() ?: 0,
-            TrackerState.ascentM, TrackerState.descentM, TrackerState.sport, false, TrackerState.zoneSec.copyOf()
-        )
-        WorkoutStore.saveWorkout(this, summary, ptsCopy)
-        WorkoutStore.clearDraft(this)
+    private fun finishRec() {
+        handler.removeCallbacks(tick)
+        val pts = synchronized(TrackerState.points) { TrackerState.points.toList() }
+        val hrs = pts.map { it.hr }.filter { it > 0 }
+        val s = WorkoutSummary("w_${TrackerState.startMs}", TrackerState.startMs, (System.currentTimeMillis() - TrackerState.startMs).coerceAtLeast(TrackerState.activeMs), TrackerState.activeMs.coerceAtLeast(1000L), TrackerState.distM, if (hrs.isNotEmpty()) hrs.average().toInt() else 0, hrs.maxOrNull() ?: 0, TrackerState.ascentM, TrackerState.descentM, TrackerState.sport, false, TrackerState.zoneSec.copyOf())
+        WorkoutStore.saveWorkout(this, s, pts); WorkoutStore.clearDraft(this)
         TrackerState.isRecording = false; TrackerState.isPaused = false; TrackerState.isAutoPaused = false
-        stopEverything()
-        WatchTransfer.sendToPhone(this, summary, false) { _, _ -> TrackerState.onUpdate?.invoke() }
+        stopAll()
+        WatchTransfer.sendToPhone(this, s, false) { _, _ -> TrackerState.onUpdate?.invoke() }
         TrackerState.onUpdate?.invoke()
     }
 
-    private fun stopEverything() {
-        handler.removeCallbacks(tickRunnable)
+    private fun stopAll() {
+        handler.removeCallbacks(tick)
         try { locMgr.removeUpdates(this) } catch (_: Exception) {}
-        try { sensorMgr.unregisterListener(this) } catch (_: Exception) {}
+        try { sMgr.unregisterListener(this) } catch (_: Exception) {}
         TrackerState.isWarmingUp = false
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
         stopSelf()
     }
 
-    private fun registerSensors() {
+    private fun regSensors() {
         try { locMgr.removeUpdates(this) } catch (_: Exception) {}
-        try { sensorMgr.unregisterListener(this) } catch (_: Exception) {}
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
-            locMgr.isProviderEnabled(LocationManager.GPS_PROVIDER)
-        ) {
+        try { sMgr.unregisterListener(this) } catch (_: Exception) {}
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED && locMgr.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
             try { locMgr.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0.5f, this) } catch (_: SecurityException) {}
         }
-        if (checkSelfPermission(Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED) {
-            sensorMgr.getDefaultSensor(Sensor.TYPE_HEART_RATE)?.let {
-                sensorMgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-            }
-        }
-        sensorMgr.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let {
-            sensorMgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-        }
-        if (checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED) {
-            sensorMgr.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let {
-                sensorMgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-            }
-        }
+        if (checkSelfPermission(Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED) sMgr.getDefaultSensor(Sensor.TYPE_HEART_RATE)?.let { sMgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        sMgr.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { sMgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        if (checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED) sMgr.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let { sMgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
     }
 
-    private fun startForegroundSafe() {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(CH_ID, "Запись тренировки", NotificationManager.IMPORTANCE_LOW))
-        }
-        val pi = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val builder = NotificationCompat.Builder(this, CH_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(TrackerState.sport.title)
-            .setContentText("Идёт запись")
-            .setOngoing(true)
-            .setCategory(NotificationCompat.CATEGORY_WORKOUT)
-            .setContentIntent(pi)
-        try {
-            OngoingActivity.Builder(applicationContext, NOTIF_ID, builder)
-                .setStaticIcon(R.drawable.ic_launcher)
-                .setTouchIntent(pi)
-                .setStatus(Status.Builder().addTemplate(TrackerState.sport.title).build())
-                .build().apply(applicationContext)
-        } catch (_: Exception) {}
-
-        var fgsType = 0
+    private fun startFg() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("fg", "Запись", NotificationManager.IMPORTANCE_LOW))
+        val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val b = NotificationCompat.Builder(this, "fg").setSmallIcon(R.drawable.ic_launcher).setContentTitle(TrackerState.sport.title).setContentText("Идёт запись").setOngoing(true).setCategory(NotificationCompat.CATEGORY_WORKOUT).setContentIntent(pi)
+        try { OngoingActivity.Builder(applicationContext, 42, b).setStaticIcon(R.drawable.ic_launcher).setTouchIntent(pi).setStatus(Status.Builder().addTemplate(TrackerState.sport.title).build()).build().apply(applicationContext) } catch (_: Exception) {}
+        var t = 0
         if (Build.VERSION.SDK_INT >= 34) {
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            ) fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            if (checkSelfPermission(Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED ||
-                checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
-            ) fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (checkSelfPermission(Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
         }
-        ServiceCompat.startForeground(this, NOTIF_ID, builder.build(), fgsType)
+        ServiceCompat.startForeground(this, 42, b.build(), t)
     }
 
     override fun onLocationChanged(loc: Location) {
-        TrackerState.gpsAccuracyM = loc.accuracy
-        val good = loc.accuracy <= 28f
-        TrackerState.gpsLocked = good
-        if (!good) { TrackerState.onUpdate?.invoke(); return }
+        TrackerState.gpsAccuracyM = loc.accuracy; TrackerState.gpsLocked = loc.accuracy <= 28f
+        if (!TrackerState.gpsLocked) { TrackerState.onUpdate?.invoke(); return }
         TrackerState.curLat = loc.latitude; TrackerState.curLon = loc.longitude
         if (loc.hasBearing() && loc.speed > 0.8f) TrackerState.curBearing = loc.bearing
         if (loc.hasAltitude()) {
-            if (!baroCalibrated && !lastBaroAlt.isNaN()) {
-                baroOffsetM = loc.altitude - lastBaroAlt; baroCalibrated = true; baroRefAlt = loc.altitude
-            }
-            if (lastBaroAlt.isNaN()) TrackerState.curAltM = loc.altitude
+            if (!baroCal && !lastBaro.isNaN()) { baroOff = loc.altitude - lastBaro; baroCal = true; baroRef = loc.altitude }
+            if (lastBaro.isNaN()) TrackerState.curAltM = loc.altitude
         }
         if (TrackerState.isRecording && !TrackerState.isPaused) {
-            val prev = lastGpsLoc
+            val prev = lastLoc
             if (prev != null) {
                 val d = prev.distanceTo(loc).toDouble()
-                val spd = d / ((loc.time - prev.time) / 1000.0).coerceAtLeast(0.5)
-                if (d >= 1.8 && spd < 25.0) {
-                    if (!TrackerState.isAutoPaused) {
-                        TrackerState.distM += d
-                        speedSamples.addLast(System.currentTimeMillis() to TrackerState.distM)
-                    }
-                    lastGpsLoc = loc
+                val sp = d / ((loc.time - prev.time) / 1000.0).coerceAtLeast(0.5)
+                if (d >= 1.8 && sp < 25.0) {
+                    if (!TrackerState.isAutoPaused) { TrackerState.distM += d; spds.addLast(System.currentTimeMillis() to TrackerState.distM) }
+                    lastLoc = loc
                 }
-            } else {
-                lastGpsLoc = loc
-                speedSamples.addLast(System.currentTimeMillis() to TrackerState.distM)
-            }
+            } else { lastLoc = loc; spds.addLast(System.currentTimeMillis() to TrackerState.distM) }
         }
         TrackerState.onUpdate?.invoke()
     }
 
-    override fun onSensorChanged(event: SensorEvent) {
-        when (event.sensor.type) {
-            Sensor.TYPE_HEART_RATE -> {
-                val v = event.values[0].toInt()
-                if (v in 30..235) TrackerState.curHr = v
-            }
+    override fun onSensorChanged(e: SensorEvent) {
+        when (e.sensor.type) {
+            Sensor.TYPE_HEART_RATE -> { val v = e.values[0].toInt(); if (v in 30..235) TrackerState.curHr = v }
             Sensor.TYPE_PRESSURE -> {
-                val rawAlt = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, event.values[0]).toDouble()
-                lastBaroAlt = rawAlt
-                val alt = if (baroCalibrated) rawAlt + baroOffsetM else rawAlt
-                TrackerState.curAltM = alt
+                val raw = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, e.values[0]).toDouble()
+                lastBaro = raw; val alt = if (baroCal) raw + baroOff else raw; TrackerState.curAltM = alt
                 if (TrackerState.isRecording && !TrackerState.isPaused && !TrackerState.isAutoPaused) {
-                    if (baroRefAlt.isNaN()) baroRefAlt = alt
-                    else {
-                        val diff = alt - baroRefAlt
-                        if (abs(diff) >= 2.5) {
-                            if (diff > 0) TrackerState.ascentM += diff else TrackerState.descentM += -diff
-                            baroRefAlt = alt
-                        }
+                    if (baroRef.isNaN()) baroRef = alt else if (abs(alt - baroRef) >= 2.5) {
+                        if (alt > baroRef) TrackerState.ascentM += alt - baroRef else TrackerState.descentM += baroRef - alt
+                        baroRef = alt
                     }
                 }
             }
-            Sensor.TYPE_STEP_DETECTOR -> {
-                if (TrackerState.isRecording && !TrackerState.isPaused) stepTimes.addLast(System.currentTimeMillis())
-            }
+            Sensor.TYPE_STEP_DETECTOR -> if (TrackerState.isRecording && !TrackerState.isPaused) steps.addLast(System.currentTimeMillis())
         }
     }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 }
 """)
 
-write_file("app/src/main/java/com/skitracker/wear/MainActivity.kt", r"""package com.skitracker.wear
+wf("app/src/main/java/com/skitracker/wear/MainActivity.kt", r"""package com.skitracker.wear
 
 import android.Manifest
 import android.app.AlertDialog
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.*
-import android.os.BatteryManager
-import android.os.Build
-import android.os.Bundle
+import android.os.*
 import android.view.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.wear.ambient.AmbientLifecycleObserver
 import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.*
 import kotlin.math.*
 
 class MainActivity : ComponentActivity() {
+    private enum class Scr { SPORTS, HIST, GO, CFG, DETAIL, REC }
+    private var scr = Scr.SPORTS; private var wPage = 1; private var wSub = 0; private var hSub = 0
+    private var workouts = emptyList<WorkoutSummary>(); private var routes = emptyList<PreloadedRoute>()
+    private var selW: WorkoutSummary? = null; private var selPts = emptyList<TrackPoint>()
+    private var hScroll = 0; private var delUntil = 0L
+    private val zooms = floatArrayOf(80f, 150f, 250f, 500f, 1000f, 2000f); private var zIdx = 2
+    private var amb = false; private var lastAmbMap = 0L; private var bat = 100; private var lastBat = 0L
+    private lateinit var view: UIView; private lateinit var ambObs: AmbientLifecycleObserver
+    private val tFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val dFmt = SimpleDateFormat("d MMM", Locale("ru"))
 
-    private enum class Screen { SPORTS_LIST, HISTORY_LIST, START_GO, SETTINGS, HISTORY_DETAIL, WORKOUT }
-
-    private var screen = Screen.SPORTS_LIST
-    private var workoutPage = 1       // 0=Пауза, 1=Цифры, 2=Карта
-    private var workoutSubPage = 0    // 0=Главный, 1=Доп. метрики
-    private var historySubPage = 0    // 0=Трек, 1=Метрики + экспорт + удалить
-
-    private var workouts: List<WorkoutSummary> = emptyList()
-    private var routes: List<PreloadedRoute> = emptyList()
-    private var selectedWorkout: WorkoutSummary? = null
-    private var selectedWorkoutPts: List<TrackPoint> = emptyList()
-    private var historyScrollIdx = 0
-    private var deleteConfirmUntilMs = 0L
-
-    private val zoomStepsM = floatArrayOf(80f, 150f, 250f, 500f, 1000f, 2000f)
-    private var zoomIdx = 2
-    private var isAmbient = false
-    private var lastAmbientMapMs = 0L
-    private var cachedBattery = 100
-    private var lastBatteryMs = 0L
-
-    private lateinit var rootView: TrackerCanvasView
-    private lateinit var ambientObserver: AmbientLifecycleObserver
-    private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val dateFmt = SimpleDateFormat("d MMM", Locale("ru"))
-
-    private val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
-        override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
-            isAmbient = true; lastAmbientMapMs = System.currentTimeMillis()
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            rootView.invalidate()
-        }
-        override fun onUpdateAmbient() { lastAmbientMapMs = System.currentTimeMillis(); rootView.invalidate() }
-        override fun onExitAmbient() { isAmbient = false; rootView.invalidate() }
+    private val ambCb = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
+        override fun onEnterAmbient(d: AmbientLifecycleObserver.AmbientDetails) { amb = true; lastAmbMap = System.currentTimeMillis(); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); view.invalidate() }
+        override fun onUpdateAmbient() { lastAmbMap = System.currentTimeMillis(); view.invalidate() }
+        override fun onExitAmbient() { amb = false; view.invalidate() }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        ambientObserver = AmbientLifecycleObserver(this, mainExecutor, ambientCallback)
-        lifecycle.addObserver(ambientObserver)
-        rootView = TrackerCanvasView(this)
-        setContentView(rootView)
-
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        ambObs = AmbientLifecycleObserver(this, mainExecutor, ambCb); lifecycle.addObserver(ambObs)
+        view = UIView(this); setContentView(view)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when (screen) {
-                    Screen.WORKOUT -> { workoutPage = 0; rootView.invalidate() }
-                    Screen.SETTINGS -> { screen = Screen.START_GO; rootView.invalidate() }
-                    Screen.START_GO -> {
-                        TrackerService.sendAction(this@MainActivity, TrackerService.ACT_STOP_WARMUP)
-                        screen = Screen.SPORTS_LIST; rootView.invalidate()
-                    }
-                    Screen.HISTORY_DETAIL -> { screen = Screen.HISTORY_LIST; rootView.invalidate() }
-                    Screen.HISTORY_LIST -> { screen = Screen.SPORTS_LIST; rootView.invalidate() }
-                    Screen.SPORTS_LIST -> finish()
+                when (scr) {
+                    Scr.REC -> { wPage = 0; view.invalidate() }
+                    Scr.CFG -> { scr = Scr.GO; view.invalidate() }
+                    Scr.GO -> { TrackerService.send(this@MainActivity, TrackerService.ACT_STOP_WARMUP); scr = Scr.SPORTS; view.invalidate() }
+                    Scr.DETAIL -> { scr = Scr.HIST; view.invalidate() }
+                    Scr.HIST -> { scr = Scr.SPORTS; view.invalidate() }
+                    Scr.SPORTS -> finish()
                 }
             }
         })
-
         TrackerState.onUpdate = {
             runOnUiThread {
-                if (TrackerState.isRecording && screen != Screen.WORKOUT) screen = Screen.WORKOUT
-                if (isAmbient && screen == Screen.WORKOUT && workoutPage == 2) {
+                if (TrackerState.isRecording && scr != Scr.REC) scr = Scr.REC
+                if (amb && scr == Scr.REC && wPage == 2) {
                     val now = System.currentTimeMillis()
-                    if (now - lastAmbientMapMs >= 10_000L) { lastAmbientMapMs = now; rootView.invalidate() }
-                } else rootView.invalidate()
+                    if (now - lastAmbMap >= 10_000L) { lastAmbMap = now; view.invalidate() }
+                } else view.invalidate()
             }
         }
-
-        requestMissingPermissions()
-        refreshLists()
-        if (TrackerState.isRecording) screen = Screen.WORKOUT
-        else if (WorkoutStore.hasDraft(this)) showDraftRecoveryDialog()
+        reqPerms(); reload()
+        if (TrackerState.isRecording) scr = Scr.REC else if (WorkoutStore.hasDraft(this)) recoverDialog()
     }
 
-    override fun onResume() {
-        super.onResume()
-        refreshLists()
-        if (TrackerState.isRecording) screen = Screen.WORKOUT
-        rootView.requestFocus(); rootView.invalidate()
+    override fun onResume() { super.onResume(); reload(); if (TrackerState.isRecording) scr = Scr.REC; view.requestFocus(); view.invalidate() }
+    override fun onDestroy() { TrackerState.onUpdate = null; if (!TrackerState.isRecording && TrackerState.isWarmingUp) TrackerService.send(this, TrackerService.ACT_STOP_WARMUP); super.onDestroy() }
+    override fun onKeyDown(k: Int, e: KeyEvent?): Boolean {
+        if (k == KeyEvent.KEYCODE_STEM_1 && scr == Scr.REC) { wPage = if (wPage == 2) 1 else 2; wSub = 0; view.invalidate(); return true }
+        return super.onKeyDown(k, e)
     }
 
-    override fun onDestroy() {
-        TrackerState.onUpdate = null
-        if (!TrackerState.isRecording && TrackerState.isWarmingUp) {
-            TrackerService.sendAction(this, TrackerService.ACT_STOP_WARMUP)
+    private fun reload() { workouts = WorkoutStore.listWorkouts(this); routes = WorkoutStore.listRoutes(this); selW?.let { c -> selW = workouts.firstOrNull { it.id == c.id } } }
+    private fun reqPerms() {
+        val ps = arrayListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.BODY_SENSORS, Manifest.permission.ACTIVITY_RECOGNITION)
+        if (Build.VERSION.SDK_INT >= 33) ps.add(Manifest.permission.POST_NOTIFICATIONS)
+        val miss = ps.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (miss.isNotEmpty()) requestPermissions(miss.toTypedArray(), 200)
+    }
+    private fun recoverDialog() = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+        .setTitle("Прерванная запись").setMessage("Сохранить тренировку в историю?")
+        .setPositiveButton("Сохранить") { _, _ -> WorkoutStore.recoverDraft(this); reload(); view.invalidate() }
+        .setNegativeButton("Удалить") { _, _ -> WorkoutStore.clearDraft(this) }.show()
+    private fun openPlayer() {
+        for (i in listOf(Intent("com.google.android.wearable.action.MEDIA_CONTROLS"), Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))) {
+            try { startActivity(i); return } catch (_: Exception) {}
         }
-        super.onDestroy()
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_STEM_1 && screen == Screen.WORKOUT) {
-            workoutPage = if (workoutPage == 2) 1 else 2
-            workoutSubPage = 0; rootView.invalidate(); return true
-        }
-        return super.onKeyDown(keyCode, event)
-    }
-
-    private fun refreshLists() {
-        workouts = WorkoutStore.listWorkouts(this)
-        routes = WorkoutStore.listRoutes(this)
-        selectedWorkout?.let { cur -> selectedWorkout = workouts.firstOrNull { it.id == cur.id } }
-    }
-
-    private fun requestMissingPermissions() {
-        val perms = ArrayList<String>()
-        fun add(p: String) { if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) perms.add(p) }
-        add(Manifest.permission.ACCESS_FINE_LOCATION)
-        add(Manifest.permission.BODY_SENSORS)
-        add(Manifest.permission.ACTIVITY_RECOGNITION)
-        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-        if (perms.isNotEmpty()) requestPermissions(perms.toTypedArray(), 200)
-    }
-
-    private fun showDraftRecoveryDialog() {
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
-            .setTitle("Незавершённая запись")
-            .setMessage("Сохранить прерванную тренировку в историю?")
-            .setPositiveButton("Сохранить") { _, _ ->
-                val w = WorkoutStore.recoverDraftAsWorkout(this)
-                refreshLists()
-                if (w != null) Toast.makeText(this, "Сохранено: ${fmtDist(w.distM)} км", Toast.LENGTH_SHORT).show()
-                rootView.invalidate()
-            }
-            .setNegativeButton("Удалить") { _, _ -> WorkoutStore.clearDraft(this) }
-            .show()
-    }
-
-    private fun openSystemPlayer() {
-        val intents = listOf(
-            Intent("com.google.android.wearable.action.MEDIA_CONTROLS"),
-            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
-        )
-        for (i in intents) { try { startActivity(i); return } catch (_: Exception) {} }
         Toast.makeText(this, "Плеер не найден", Toast.LENGTH_SHORT).show()
     }
-
-    private fun getBatteryPct(): Int {
+    private fun batPct(): Int {
         val now = System.currentTimeMillis()
-        if (now - lastBatteryMs > 30_000L) {
-            lastBatteryMs = now
-            val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-            val v = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            if (v in 1..100) cachedBattery = v
-        }
-        return cachedBattery
+        if (now - lastBat > 30_000L) { lastBat = now; val v = (getSystemService(BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY); if (v in 1..100) bat = v }
+        return bat
     }
+    private fun fDur(ms: Long): String { val s = (ms / 1000L).coerceAtLeast(0L); return if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) else String.format(Locale.US, "%02d:%02d", s / 60, s % 60) }
+    private fun fKm(m: Double) = String.format(Locale.US, "%.2f", m / 1000.0)
+    private fun fPace(spd: Float, kmh: Boolean) = if (spd < 0.25f) (if (kmh) "0.0" else "--:--") else if (kmh) String.format(Locale.US, "%.1f", spd * 3.6f) else (1000f / spd).roundToInt().coerceAtMost(3599).let { String.format(Locale.US, "%d:%02d", it / 60, it % 60) }
+    private fun avgSpd(d: Double, t: Long) = if (t < 2000L || d < 5.0) 0f else (d / (t / 1000.0)).toFloat()
 
-    private fun fmtDur(ms: Long): String {
-        val sec = (ms / 1000L).coerceAtLeast(0L)
-        val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60
-        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
-    }
-
-    private fun fmtDist(m: Double) = String.format(Locale.US, "%.2f", m / 1000.0)
-
-    private fun fmtPaceOrSpeed(speedMs: Float, useKmh: Boolean): String {
-        if (speedMs < 0.25f) return if (useKmh) "0.0" else "--:--"
-        return if (useKmh) String.format(Locale.US, "%.1f", speedMs * 3.6f)
-        else {
-            val sec = (1000f / speedMs).roundToInt().coerceAtMost(3599)
-            String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
-        }
-    }
-
-    private fun avgSpeedMs(distM: Double, activeMs: Long) =
-        if (activeMs < 2000L || distM < 5.0) 0f else (distM / (activeMs / 1000.0)).toFloat()
-
-    private inner class TrackerCanvasView(context: Context) : View(context) {
-        private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val pStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-        }
-        private val pText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        private val pSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        }
-
-        private val arcRect = RectF()
-        private val stopBtnRect = RectF(); private val pauseBtnRect = RectF()
-        private val playerBtnRect = RectF(); private val goBtnRect = RectF(); private val gearBtnRect = RectF()
-        private val rowRects = Array(4) { RectF() }
-        private val pathTmp = Path()
-
+    private inner class UIView(ctx: Context) : View(ctx) {
+        private val pf = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ps = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        private val pt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+        private val pu = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
+        private val arc = RectF(); private val stopR = RectF(); private val pauseR = RectF(); private val playR = RectF(); private val goR = RectF(); private val gearR = RectF()
+        private val rows = Array(4) { RectF() }; private val pth = Path()
         init { isFocusable = true; isFocusableInTouchMode = true }
 
-        private val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        private val gd = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
-            override fun onSingleTapUp(e: MotionEvent): Boolean { handleTap(e.x, e.y); return true }
+            override fun onSingleTapUp(e: MotionEvent): Boolean { tap(e.x, e.y); return true }
             override fun onLongPress(e: MotionEvent) {
-                if (screen == Screen.WORKOUT && workoutPage == 0 && stopBtnRect.contains(e.x, e.y)) {
+                if (scr == Scr.REC && wPage == 0 && stopR.contains(e.x, e.y)) {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    TrackerService.sendAction(this@MainActivity, TrackerService.ACT_FINISH)
-                    refreshLists(); screen = Screen.HISTORY_LIST
-                    Toast.makeText(this@MainActivity, "Сохранено и отправляется .fit", Toast.LENGTH_SHORT).show()
-                    invalidate()
+                    TrackerService.send(this@MainActivity, TrackerService.ACT_FINISH); reload(); scr = Scr.HIST
+                    Toast.makeText(this@MainActivity, "Сохранено, отправка .fit", Toast.LENGTH_SHORT).show(); invalidate()
                 }
             }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (e1 == null) return false
                 val dx = e2.x - e1.x; val dy = e2.y - e1.y
-                if (abs(dx) > abs(dy) && abs(dx) > 45f) { if (dx < 0) onSwipeLeft() else onSwipeRight(); return true }
-                if (abs(dy) > 45f) { if (dy < 0) onScrollDown() else onScrollUp(); return true }
+                if (abs(dx) > abs(dy) && abs(dx) > 45f) { if (dx < 0) swL() else swR(); return true }
+                if (abs(dy) > 45f) { if (dy < 0) scD() else scU(); return true }
                 return false
             }
         })
-
-        override fun onTouchEvent(event: MotionEvent): Boolean { detector.onTouchEvent(event); return true }
-
-        override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-            if (event.action == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
-                val delta = -event.getAxisValue(MotionEvent.AXIS_SCROLL)
-                if (delta > 0.05f) onRotaryStep(1) else if (delta < -0.05f) onRotaryStep(-1)
+        override fun onTouchEvent(e: MotionEvent): Boolean { gd.onTouchEvent(e); return true }
+        override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+            if (e.action == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+                val d = -e.getAxisValue(MotionEvent.AXIS_SCROLL)
+                if (abs(d) > 0.05f) {
+                    val dir = if (d > 0) 1 else -1
+                    if (scr == Scr.REC && wPage == 2) { zIdx = (zIdx + dir).coerceIn(0, zooms.lastIndex); invalidate() }
+                    else if (dir > 0) scD() else scU()
+                }
                 return true
             }
-            return super.onGenericMotionEvent(event)
+            return super.onGenericMotionEvent(e)
         }
-
-        private fun onRotaryStep(dir: Int) {
-            if (screen == Screen.WORKOUT && workoutPage == 2) {
-                zoomIdx = (zoomIdx + dir).coerceIn(0, zoomStepsM.lastIndex); invalidate()
-            } else if (dir > 0) onScrollDown() else onScrollUp()
-        }
-
-        private fun onSwipeLeft() {
-            when (screen) {
-                Screen.SPORTS_LIST -> { refreshLists(); historyScrollIdx = 0; screen = Screen.HISTORY_LIST }
-                Screen.WORKOUT -> { workoutPage = (workoutPage + 1).coerceAtMost(2); workoutSubPage = 0 }
-                else -> {}
+        private fun swL() { if (scr == Scr.SPORTS) { reload(); hScroll = 0; scr = Scr.HIST } else if (scr == Scr.REC) { wPage = (wPage + 1).coerceAtMost(2); wSub = 0 }; invalidate() }
+        private fun swR() {
+            when (scr) {
+                Scr.HIST -> scr = Scr.SPORTS; Scr.GO -> { TrackerService.send(this@MainActivity, TrackerService.ACT_STOP_WARMUP); scr = Scr.SPORTS }
+                Scr.CFG -> scr = Scr.GO; Scr.DETAIL -> scr = Scr.HIST; Scr.REC -> { wPage = (wPage - 1).coerceAtLeast(0); wSub = 0 }; else -> {}
             }; invalidate()
         }
+        private fun scD() { when (scr) { Scr.GO -> scr = Scr.CFG; Scr.HIST -> if (hScroll + 2 < workouts.size) hScroll++; Scr.DETAIL -> hSub = 1; Scr.REC -> if (wPage == 1) wSub = 1; else -> {} }; invalidate() }
+        private fun scU() { when (scr) { Scr.CFG -> scr = Scr.GO; Scr.HIST -> if (hScroll > 0) hScroll--; Scr.DETAIL -> hSub = 0; Scr.REC -> if (wPage == 1) wSub = 0; else -> {} }; invalidate() }
 
-        private fun onSwipeRight() {
-            when (screen) {
-                Screen.HISTORY_LIST -> screen = Screen.SPORTS_LIST
-                Screen.START_GO -> { TrackerService.sendAction(this@MainActivity, TrackerService.ACT_STOP_WARMUP); screen = Screen.SPORTS_LIST }
-                Screen.SETTINGS -> screen = Screen.START_GO
-                Screen.HISTORY_DETAIL -> screen = Screen.HISTORY_LIST
-                Screen.WORKOUT -> { workoutPage = (workoutPage - 1).coerceAtLeast(0); workoutSubPage = 0 }
-                else -> {}
-            }; invalidate()
-        }
-
-        private fun onScrollDown() {
-            when (screen) {
-                Screen.START_GO -> screen = Screen.SETTINGS
-                Screen.HISTORY_LIST -> if (historyScrollIdx + 2 < workouts.size) historyScrollIdx++
-                Screen.HISTORY_DETAIL -> historySubPage = 1
-                Screen.WORKOUT -> if (workoutPage == 1) workoutSubPage = 1
-                else -> {}
-            }; invalidate()
-        }
-
-        private fun onScrollUp() {
-            when (screen) {
-                Screen.SETTINGS -> screen = Screen.START_GO
-                Screen.HISTORY_LIST -> if (historyScrollIdx > 0) historyScrollIdx--
-                Screen.HISTORY_DETAIL -> historySubPage = 0
-                Screen.WORKOUT -> if (workoutPage == 1) workoutSubPage = 0
-                else -> {}
-            }; invalidate()
-        }
-
-        private fun handleTap(x: Float, y: Float) {
-            when (screen) {
-                Screen.SPORTS_LIST -> SportType.values().forEachIndexed { i, sp ->
-                    if (rowRects[i].contains(x, y)) {
-                        TrackerState.sport = sp; TrackerState.useKmh = sp.defaultKmh
-                        refreshLists(); screen = Screen.START_GO
-                        requestMissingPermissions()
-                        TrackerService.sendAction(this@MainActivity, TrackerService.ACT_WARMUP)
-                        invalidate(); return
+        private fun tap(x: Float, y: Float) {
+            when (scr) {
+                Scr.SPORTS -> SportType.values().forEachIndexed { i, sp ->
+                    if (rows[i].contains(x, y)) {
+                        TrackerState.sport = sp; TrackerState.useKmh = sp.defaultKmh; reload(); scr = Scr.GO
+                        reqPerms(); TrackerService.send(this@MainActivity, TrackerService.ACT_WARMUP); invalidate(); return
                     }
                 }
-                Screen.HISTORY_LIST -> for (slot in 0 until 2) {
-                    val idx = historyScrollIdx + slot
-                    if (idx < workouts.size && rowRects[slot].contains(x, y)) {
-                        selectedWorkout = workouts[idx]
-                        selectedWorkoutPts = WorkoutStore.loadWorkoutPoints(this@MainActivity, workouts[idx].id)
-                        historySubPage = 0; deleteConfirmUntilMs = 0L; screen = Screen.HISTORY_DETAIL
-                        invalidate(); return
+                Scr.HIST -> for (sl in 0..1) {
+                    val idx = hScroll + sl
+                    if (idx < workouts.size && rows[sl].contains(x, y)) {
+                        selW = workouts[idx]; selPts = WorkoutStore.loadPoints(this@MainActivity, workouts[idx].id)
+                        hSub = 0; delUntil = 0L; scr = Scr.DETAIL; invalidate(); return
                     }
                 }
-                Screen.START_GO -> {
-                    if (goBtnRect.contains(x, y)) {
-                        workoutPage = 1; workoutSubPage = 0; screen = Screen.WORKOUT
-                        TrackerService.sendAction(this@MainActivity, TrackerService.ACT_START); invalidate()
-                    } else if (gearBtnRect.contains(x, y)) { screen = Screen.SETTINGS; invalidate() }
+                Scr.GO -> if (goR.contains(x, y)) { wPage = 1; wSub = 0; scr = Scr.REC; TrackerService.send(this@MainActivity, TrackerService.ACT_START); invalidate() }
+                          else if (gearR.contains(x, y)) { scr = Scr.CFG; invalidate() }
+                Scr.CFG -> {
+                    if (rows[0].contains(x, y)) {
+                        reload()
+                        if (routes.isEmpty() && TrackerState.preloadedRoute == null) Toast.makeText(this@MainActivity, "Нет .gpx с телефона", Toast.LENGTH_SHORT).show()
+                        else {
+                            val cid = TrackerState.preloadedRoute?.id; val ci = routes.indexOfFirst { it.id == cid }
+                            TrackerState.preloadedRoute = when { cid == null && routes.isNotEmpty() -> routes[0]; ci in 0 until routes.lastIndex -> routes[ci + 1]; else -> null }
+                        }
+                    } else if (rows[1].contains(x, y)) TrackerState.autoPauseEnabled = !TrackerState.autoPauseEnabled
+                    else if (rows[2].contains(x, y)) TrackerState.useKmh = !TrackerState.useKmh
+                    invalidate()
                 }
-                Screen.SETTINGS -> {
-                    if (rowRects[0].contains(x, y)) {
-                        refreshLists()
-                        if (routes.isEmpty() && TrackerState.preloadedRoute == null) {
-                            Toast.makeText(this@MainActivity, "Нет .gpx — отправьте с телефона", Toast.LENGTH_SHORT).show()
-                        } else {
-                            val curId = TrackerState.preloadedRoute?.id
-                            val curIdx = routes.indexOfFirst { it.id == curId }
-                            TrackerState.preloadedRoute = when {
-                                curId == null && routes.isNotEmpty() -> routes[0]
-                                curIdx in 0 until routes.lastIndex -> routes[curIdx + 1]
-                                else -> null
-                            }
-                        }
-                        invalidate()
-                    } else if (rowRects[1].contains(x, y)) {
-                        TrackerState.autoPauseEnabled = !TrackerState.autoPauseEnabled; invalidate()
-                    } else if (rowRects[2].contains(x, y)) {
-                        TrackerState.useKmh = !TrackerState.useKmh; invalidate()
-                    }
-                }
-                Screen.HISTORY_DETAIL -> {
-                    val w = selectedWorkout ?: return
-                    if (historySubPage == 0) { historySubPage = 1; invalidate(); return }
-                    if (rowRects[0].contains(x, y)) {
-                        val r = WorkoutStore.routeFromWorkout(this@MainActivity, w)
-                        if (r != null) { TrackerState.preloadedRoute = r; Toast.makeText(this@MainActivity, "Выведено на карту", Toast.LENGTH_SHORT).show() }
-                        else Toast.makeText(this@MainActivity, "Нет GPS-точек", Toast.LENGTH_SHORT).show()
-                    } else if (rowRects[1].contains(x, y)) {
-                        Toast.makeText(this@MainActivity, "Отправка .fit...", Toast.LENGTH_SHORT).show()
-                        WatchTransfer.sendToPhone(this@MainActivity, w, false) { ok, msg ->
-                            runOnUiThread { refreshLists(); Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show(); if (ok) invalidate() }
-                        }
-                    } else if (rowRects[2].contains(x, y)) {
-                        Toast.makeText(this@MainActivity, "Отправка .gpx...", Toast.LENGTH_SHORT).show()
-                        WatchTransfer.sendToPhone(this@MainActivity, w, true) { _, msg ->
-                            runOnUiThread { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
-                        }
-                    } else if (rowRects[3].contains(x, y)) {
-                        val now = System.currentTimeMillis()
-                        if (now < deleteConfirmUntilMs) {
-                            WorkoutStore.deleteWorkout(this@MainActivity, w.id)
-                            refreshLists(); screen = Screen.HISTORY_LIST
-                            Toast.makeText(this@MainActivity, "Удалено", Toast.LENGTH_SHORT).show(); invalidate()
-                        } else {
-                            deleteConfirmUntilMs = now + 3500L
-                            Toast.makeText(this@MainActivity, "Нажмите ещё раз для удаления", Toast.LENGTH_SHORT).show(); invalidate()
+                Scr.DETAIL -> {
+                    val w = selW ?: return
+                    if (hSub == 0) { hSub = 1; invalidate(); return }
+                    when {
+                        rows[0].contains(x, y) -> WorkoutStore.routeFromWorkout(this@MainActivity, w)?.let { TrackerState.preloadedRoute = it; Toast.makeText(this@MainActivity, "На карте", Toast.LENGTH_SHORT).show() } ?: Toast.makeText(this@MainActivity, "Нет GPS", Toast.LENGTH_SHORT).show()
+                        rows[1].contains(x, y) -> { Toast.makeText(this@MainActivity, "Отправка .fit...", Toast.LENGTH_SHORT).show(); WatchTransfer.sendToPhone(this@MainActivity, w, false) { ok, m -> runOnUiThread { reload(); Toast.makeText(this@MainActivity, m, Toast.LENGTH_SHORT).show(); if (ok) invalidate() } } }
+                        rows[2].contains(x, y) -> { Toast.makeText(this@MainActivity, "Отправка .gpx...", Toast.LENGTH_SHORT).show(); WatchTransfer.sendToPhone(this@MainActivity, w, true) { _, m -> runOnUiThread { Toast.makeText(this@MainActivity, m, Toast.LENGTH_SHORT).show() } } }
+                        rows[3].contains(x, y) -> {
+                            val now = System.currentTimeMillis()
+                            if (now < delUntil) { WorkoutStore.deleteWorkout(this@MainActivity, w.id); reload(); scr = Scr.HIST; Toast.makeText(this@MainActivity, "Удалено", Toast.LENGTH_SHORT).show() }
+                            else { delUntil = now + 3500L; Toast.makeText(this@MainActivity, "Нажмите ещё раз", Toast.LENGTH_SHORT).show() }
+                            invalidate()
                         }
                     }
                 }
-                Screen.WORKOUT -> if (workoutPage == 0) {
-                    if (pauseBtnRect.contains(x, y)) {
-                        TrackerService.sendAction(this@MainActivity, if (TrackerState.isPaused) TrackerService.ACT_RESUME else TrackerService.ACT_PAUSE)
-                        invalidate()
-                    } else if (stopBtnRect.contains(x, y)) {
-                        Toast.makeText(this@MainActivity, "Удерживайте для сохранения", Toast.LENGTH_SHORT).show()
-                    } else if (playerBtnRect.contains(x, y)) openSystemPlayer()
+                Scr.REC -> if (wPage == 0) {
+                    when {
+                        pauseR.contains(x, y) -> { TrackerService.send(this@MainActivity, if (TrackerState.isPaused) TrackerService.ACT_RESUME else TrackerService.ACT_PAUSE); invalidate() }
+                        stopR.contains(x, y) -> Toast.makeText(this@MainActivity, "Удерживайте Стоп", Toast.LENGTH_SHORT).show()
+                        playR.contains(x, y) -> openPlayer()
+                    }
                 }
             }
         }
 
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            canvas.drawColor(Color.BLACK)
+        override fun onDraw(c: Canvas) {
+            c.drawColor(Color.BLACK)
             val s = min(width, height).toFloat(); val cx = width / 2f; val cy = height / 2f
-            when (screen) {
-                Screen.SPORTS_LIST -> drawSportsList(canvas, cx, cy, s)
-                Screen.HISTORY_LIST -> drawHistoryList(canvas, cx, cy, s)
-                Screen.START_GO -> drawStartGo(canvas, cx, cy, s)
-                Screen.SETTINGS -> drawSettings(canvas, cx, cy, s)
-                Screen.HISTORY_DETAIL -> drawHistoryDetail(canvas, cx, cy, s)
-                Screen.WORKOUT -> when (workoutPage) {
-                    0 -> drawPauseScreen(canvas, cx, cy, s)
-                    1 -> if (workoutSubPage == 0 || isAmbient) drawMainDigits(canvas, cx, cy, s) else drawExtraMetrics(canvas, cx, cy, s)
-                    2 -> drawMapScreen(canvas, cx, cy, s)
+            when (scr) {
+                Scr.SPORTS -> dSports(c, cx, cy, s); Scr.HIST -> dHist(c, cx, cy, s); Scr.GO -> dGo(c, cx, cy, s)
+                Scr.CFG -> dCfg(c, cx, cy, s); Scr.DETAIL -> dDet(c, cx, cy, s)
+                Scr.REC -> when (wPage) { 0 -> dPause(c, cx, cy, s); 1 -> if (wSub == 0 || amb) dMain(c, cx, cy, s) else dExt(c, cx, cy, s); 2 -> dMap(c, cx, cy, s) }
+            }
+        }
+
+        private fun heart(c: Canvas, x: Float, y: Float, z: Float, col: Int) {
+            pf.color = col; pth.reset(); pth.moveTo(x, y + z * 0.65f)
+            pth.cubicTo(x - z, y - z * 0.1f, x - z * 0.9f, y - z * 0.95f, x, y - z * 0.3f)
+            pth.cubicTo(x + z * 0.9f, y - z * 0.95f, x + z, y - z * 0.1f, x, y + z * 0.65f); c.drawPath(pth, pf)
+        }
+        private fun hDots(c: Canvas, cx: Float, y: Float, n: Int, act: Int, s: Float) {
+            val st = s * 0.044f; val x0 = cx - (n - 1) * st / 2f
+            for (i in 0 until n) { pf.color = if (i == act) (if (amb) 0xFF6B7280.toInt() else 0xFFF8FAFC.toInt()) else 0xFF3F4752.toInt(); c.drawCircle(x0 + i * st, y, if (i == act) s * 0.013f else s * 0.01f, pf) }
+        }
+        private fun vDots(c: Canvas, cx: Float, cy: Float, rOff: Float, act: Int, s: Float) {
+            if (amb) return; val st = s * 0.045f
+            for (i in 0..1) { pf.color = if (i == act) 0xFFF8FAFC.toInt() else 0xFF4B5563.toInt(); c.drawCircle(cx + rOff, cy - st / 2f + i * st, if (i == act) s * 0.012f else s * 0.009f, pf) }
+        }
+
+        private fun dSports(c: Canvas, cx: Float, cy: Float, s: Float) {
+            pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.048f; c.drawText(tFmt.format(Date()), cx, s * 0.12f, pu)
+            pt.color = Color.WHITE; pt.textSize = s * 0.058f; c.drawText("Тренировки", cx, s * 0.20f, pt)
+            val ts = SportType.values(); val rh = s * 0.135f
+            for (i in ts.indices) {
+                val top = s * 0.25f + i * (rh + s * 0.025f); val hw = s * if (i == 3) 0.30f else 0.37f
+                rows[i].set(cx - hw, top, cx + hw, top + rh); pf.color = 0xFF1F242D.toInt(); c.drawRoundRect(rows[i], rh / 2f, rh / 2f, pf)
+                pf.color = if (ts[i] == SportType.KAYAK) 0xFF2563EB.toInt() else 0xFF16A34A.toInt()
+                c.drawCircle(rows[i].left + rh * 0.52f, rows[i].centerY(), rh * 0.30f, pf)
+                pt.color = 0xFFF8FAFC.toInt(); pt.textSize = s * 0.052f; pt.textAlign = Paint.Align.LEFT
+                c.drawText(ts[i].title, rows[i].left + rh * 0.96f, rows[i].centerY() + s * 0.018f, pt)
+            }
+            pt.textAlign = Paint.Align.CENTER; hDots(c, cx, s * 0.92f, 2, 0, s)
+        }
+
+        private fun dHist(c: Canvas, cx: Float, cy: Float, s: Float) {
+            pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.048f; c.drawText(tFmt.format(Date()), cx, s * 0.12f, pu)
+            pt.color = Color.WHITE; pt.textSize = s * 0.058f; c.drawText("Записи (${workouts.size})", cx, s * 0.20f, pt)
+            if (workouts.isEmpty()) { pu.color = 0xFF64748B.toInt(); pu.textSize = s * 0.054f; c.drawText("Пока нет записей", cx, cy, pu) }
+            else {
+                val rh = s * 0.21f
+                for (sl in 0..1) {
+                    val i = hScroll + sl; if (i >= workouts.size) { rows[sl].setEmpty(); continue }
+                    val w = workouts[i]; val top = s * (0.28f + sl * 0.28f)
+                    rows[sl].set(cx - s * 0.38f, top, cx + s * 0.38f, top + rh); pf.color = 0xFF1F242D.toInt(); c.drawRoundRect(rows[sl], rh * 0.42f, rh * 0.42f, pf)
+                    pt.textAlign = Paint.Align.LEFT; pu.textAlign = Paint.Align.LEFT
+                    pt.color = Color.WHITE; pt.textSize = s * 0.048f; c.drawText("${dFmt.format(Date(w.startMs))} · ${w.sport.title}", rows[sl].left + s * 0.06f, top + rh * 0.42f, pt)
+                    pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.045f; c.drawText("${fKm(w.distM)} км · ${fDur(w.activeMs)}", rows[sl].left + s * 0.06f, top + rh * 0.78f, pu)
+                    pf.color = if (w.synced) 0xFF22C55E.toInt() else 0xFFF59E0B.toInt(); c.drawCircle(rows[sl].right - s * 0.06f, rows[sl].centerY(), s * 0.018f, pf)
                 }
+                pt.textAlign = Paint.Align.CENTER; pu.textAlign = Paint.Align.CENTER
             }
+            hDots(c, cx, s * 0.92f, 2, 1, s)
         }
 
-        private fun drawHeart(c: Canvas, x: Float, y: Float, sz: Float, col: Int) {
-            pFill.color = col
-            pathTmp.reset()
-            pathTmp.moveTo(x, y + sz * 0.65f)
-            pathTmp.cubicTo(x - sz, y - sz * 0.1f, x - sz * 0.9f, y - sz * 0.95f, x, y - sz * 0.3f)
-            pathTmp.cubicTo(x + sz * 0.9f, y - sz * 0.95f, x + sz, y - sz * 0.1f, x, y + sz * 0.65f)
-            c.drawPath(pathTmp, pFill)
-        }
-
-        private fun drawHDots(c: Canvas, cx: Float, y: Float, count: Int, active: Int, s: Float) {
-            val step = s * 0.044f; val startX = cx - (count - 1) * step / 2f
-            for (i in 0 until count) {
-                pFill.color = if (i == active) (if (isAmbient) 0xFF6B7280.toInt() else 0xFFF8FAFC.toInt()) else 0xFF3F4752.toInt()
-                c.drawCircle(startX + i * step, y, if (i == active) s * 0.013f else s * 0.010f, pFill)
-            }
-        }
-
-        private fun drawVDots(c: Canvas, cx: Float, cy: Float, rOff: Float, active: Int, s: Float) {
-            if (isAmbient) return
-            val x = cx + rOff; val step = s * 0.045f
-            for (i in 0 until 2) {
-                pFill.color = if (i == active) 0xFFF8FAFC.toInt() else 0xFF4B5563.toInt()
-                c.drawCircle(x, cy - step / 2f + i * step, if (i == active) s * 0.012f else s * 0.009f, pFill)
-            }
-        }
-
-        private fun drawSportsList(c: Canvas, cx: Float, cy: Float, s: Float) {
-            pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.048f
-            c.drawText(timeFmt.format(Date()), cx, s * 0.12f, pSub)
-            pText.color = Color.WHITE; pText.textSize = s * 0.058f
-            c.drawText("Тренировки", cx, s * 0.20f, pText)
-            val types = SportType.values(); val rowH = s * 0.135f
-            for (i in types.indices) {
-                val top = s * 0.25f + i * (rowH + s * 0.025f)
-                val halfW = s * if (i == 3) 0.30f else 0.37f
-                rowRects[i].set(cx - halfW, top, cx + halfW, top + rowH)
-                pFill.color = 0xFF1F242D.toInt()
-                c.drawRoundRect(rowRects[i], rowH / 2f, rowH / 2f, pFill)
-                pFill.color = if (types[i] == SportType.KAYAK) 0xFF2563EB.toInt() else 0xFF16A34A.toInt()
-                c.drawCircle(rowRects[i].left + rowH * 0.52f, rowRects[i].centerY(), rowH * 0.30f, pFill)
-                pText.color = 0xFFF8FAFC.toInt(); pText.textSize = s * 0.052f; pText.textAlign = Paint.Align.LEFT
-                c.drawText(types[i].title, rowRects[i].left + rowH * 0.96f, rowRects[i].centerY() + s * 0.018f, pText)
-            }
-            pText.textAlign = Paint.Align.CENTER
-            drawHDots(c, cx, s * 0.92f, 2, 0, s)
-        }
-
-        private fun drawHistoryList(c: Canvas, cx: Float, cy: Float, s: Float) {
-            pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.048f
-            c.drawText(timeFmt.format(Date()), cx, s * 0.12f, pSub)
-            pText.color = Color.WHITE; pText.textSize = s * 0.058f
-            c.drawText("Записи (${workouts.size})", cx, s * 0.20f, pText)
-            if (workouts.isEmpty()) {
-                pSub.color = 0xFF64748B.toInt(); pSub.textSize = s * 0.054f
-                c.drawText("Пока нет записей", cx, cy, pSub)
-            } else {
-                val rowH = s * 0.21f
-                for (slot in 0 until 2) {
-                    val idx = historyScrollIdx + slot
-                    if (idx >= workouts.size) { rowRects[slot].setEmpty(); continue }
-                    val w = workouts[idx]; val top = s * (0.28f + slot * 0.28f)
-                    rowRects[slot].set(cx - s * 0.38f, top, cx + s * 0.38f, top + rowH)
-                    pFill.color = 0xFF1F242D.toInt()
-                    c.drawRoundRect(rowRects[slot], rowH * 0.42f, rowH * 0.42f, pFill)
-                    pText.textAlign = Paint.Align.LEFT; pSub.textAlign = Paint.Align.LEFT
-                    pText.color = Color.WHITE; pText.textSize = s * 0.050f
-                    c.drawText("${dateFmt.format(Date(w.startMs))} · ${w.sport.title}", rowRects[slot].left + s * 0.06f, top + rowH * 0.42f, pText)
-                    pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.046f
-                    c.drawText("${fmtDist(w.distM)} км · ${fmtDur(w.activeMs)}", rowRects[slot].left + s * 0.06f, top + rowH * 0.78f, pSub)
-                    pFill.color = if (w.synced) 0xFF22C55E.toInt() else 0xFFF59E0B.toInt()
-                    c.drawCircle(rowRects[slot].right - s * 0.06f, rowRects[slot].centerY(), s * 0.018f, pFill)
-                }
-                pText.textAlign = Paint.Align.CENTER; pSub.textAlign = Paint.Align.CENTER
-            }
-            drawHDots(c, cx, s * 0.92f, 2, 1, s)
-        }
-
-        private fun drawStartGo(c: Canvas, cx: Float, cy: Float, s: Float) {
-            pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.048f
-            c.drawText(timeFmt.format(Date()), cx, s * 0.13f, pSub)
-            pText.color = Color.WHITE; pText.textSize = s * 0.058f
-            c.drawText(TrackerState.sport.title, cx, s * 0.22f, pText)
-
-            val goR = s * 0.155f
-            goBtnRect.set(cx - goR, cy - goR - s * 0.02f, cx + goR, cy + goR - s * 0.02f)
-            pFill.color = if (TrackerState.gpsLocked) 0xFF16A34A.toInt() else 0xFFD97706.toInt()
-            c.drawCircle(goBtnRect.centerX(), goBtnRect.centerY(), goR, pFill)
-            pText.color = Color.WHITE; pText.textSize = s * 0.092f
-            c.drawText("GO", goBtnRect.centerX(), goBtnRect.centerY() + s * 0.032f, pText)
-
+        private fun dGo(c: Canvas, cx: Float, cy: Float, s: Float) {
+            pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.048f; c.drawText(tFmt.format(Date()), cx, s * 0.13f, pu)
+            pt.color = Color.WHITE; pt.textSize = s * 0.058f; c.drawText(TrackerState.sport.title, cx, s * 0.22f, pt)
+            val r = s * 0.155f; goR.set(cx - r, cy - r - s * 0.02f, cx + r, cy + r - s * 0.02f)
+            pf.color = if (TrackerState.gpsLocked) 0xFF16A34A.toInt() else 0xFFD97706.toInt(); c.drawCircle(goR.centerX(), goR.centerY(), r, pf)
+            pt.color = Color.WHITE; pt.textSize = s * 0.092f; c.drawText("GO", goR.centerX(), goR.centerY() + s * 0.032f, pt)
             val gx = cx - s * 0.29f; val gy = cy - s * 0.02f
-            pText.color = if (TrackerState.gpsLocked) 0xFF22C55E.toInt() else 0xFFD97706.toInt()
-            pText.textSize = s * 0.046f
-            c.drawText("GPS", gx, gy - s * 0.01f, pText)
-            pSub.color = 0xFFCBD5E1.toInt(); pSub.textSize = s * 0.042f
-            c.drawText(if (TrackerState.gpsLocked) "±${TrackerState.gpsAccuracyM.roundToInt()}м" else "поиск", gx, gy + s * 0.055f, pSub)
-
-            val hx = cx + s * 0.29f
-            drawHeart(c, hx, gy - s * 0.025f, s * 0.028f, 0xFFEF4444.toInt())
-            pSub.color = Color.WHITE; pSub.textSize = s * 0.050f
-            c.drawText(if (TrackerState.curHr > 0) "${TrackerState.curHr}" else "--", hx, gy + s * 0.055f, pSub)
-
-            val gr = s * 0.082f
-            gearBtnRect.set(cx - gr, s * 0.72f, cx + gr, s * 0.72f + gr * 2f)
-            pFill.color = 0xFF23272F.toInt()
-            c.drawCircle(gearBtnRect.centerX(), gearBtnRect.centerY(), gr, pFill)
-            pStroke.color = 0xFFE2E8F0.toInt(); pStroke.strokeWidth = s * 0.012f
-            c.drawCircle(gearBtnRect.centerX(), gearBtnRect.centerY(), gr * 0.38f, pStroke)
-            drawVDots(c, cx, cy, s * 0.43f, 0, s)
+            pt.color = if (TrackerState.gpsLocked) 0xFF22C55E.toInt() else 0xFFD97706.toInt(); pt.textSize = s * 0.046f; c.drawText("GPS", gx, gy - s * 0.01f, pt)
+            pu.color = 0xFFCBD5E1.toInt(); pu.textSize = s * 0.042f; c.drawText(if (TrackerState.gpsLocked) "±${TrackerState.gpsAccuracyM.roundToInt()}м" else "поиск", gx, gy + s * 0.055f, pu)
+            val hx = cx + s * 0.29f; heart(c, hx, gy - s * 0.025f, s * 0.028f, 0xFFEF4444.toInt())
+            pu.color = Color.WHITE; pu.textSize = s * 0.050f; c.drawText(if (TrackerState.curHr > 0) "${TrackerState.curHr}" else "--", hx, gy + s * 0.055f, pu)
+            val gr = s * 0.082f; gearR.set(cx - gr, s * 0.72f, cx + gr, s * 0.72f + gr * 2f)
+            pf.color = 0xFF23272F.toInt(); c.drawCircle(gearR.centerX(), gearR.centerY(), gr, pf)
+            ps.color = 0xFFE2E8F0.toInt(); ps.strokeWidth = s * 0.012f; c.drawCircle(gearR.centerX(), gearR.centerY(), gr * 0.38f, ps)
+            vDots(c, cx, cy, s * 0.43f, 0, s)
         }
 
-        private fun drawSettings(c: Canvas, cx: Float, cy: Float, s: Float) {
-            pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.046f
-            c.drawText("НАСТРОЙКИ", cx, s * 0.16f, pSub)
-            val rowH = s * 0.145f
-            val rows = listOf(
-                "Трек: " + (TrackerState.preloadedRoute?.name?.take(12) ?: "выкл"),
-                "Автопауза: " + if (TrackerState.autoPauseEnabled) "вкл" else "выкл",
-                "Единицы: " + if (TrackerState.useKmh) "км/ч" else "мин/км"
-            )
-            for (i in rows.indices) {
-                val top = s * (0.24f + i * 0.19f)
-                rowRects[i].set(cx - s * 0.36f, top, cx + s * 0.36f, top + rowH)
-                pFill.color = 0xFF1F242D.toInt()
-                c.drawRoundRect(rowRects[i], rowH / 2f, rowH / 2f, pFill)
-                pText.color = 0xFFF8FAFC.toInt(); pText.textSize = s * 0.048f
-                c.drawText(rows[i], cx, rowRects[i].centerY() + s * 0.016f, pText)
+        private fun dCfg(c: Canvas, cx: Float, cy: Float, s: Float) {
+            pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.046f; c.drawText("НАСТРОЙКИ", cx, s * 0.16f, pu)
+            val rh = s * 0.145f
+            listOf("Трек: " + (TrackerState.preloadedRoute?.name?.take(12) ?: "выкл"), "Автопауза: " + if (TrackerState.autoPauseEnabled) "вкл" else "выкл", "Единицы: " + if (TrackerState.useKmh) "км/ч" else "мин/км").forEachIndexed { i, txt ->
+                val top = s * (0.24f + i * 0.19f); rows[i].set(cx - s * 0.36f, top, cx + s * 0.36f, top + rh)
+                pf.color = 0xFF1F242D.toInt(); c.drawRoundRect(rows[i], rh / 2f, rh / 2f, pf)
+                pt.color = 0xFFF8FAFC.toInt(); pt.textSize = s * 0.048f; c.drawText(txt, cx, rows[i].centerY() + s * 0.016f, pt)
             }
-            drawVDots(c, cx, cy, s * 0.43f, 1, s)
+            vDots(c, cx, cy, s * 0.43f, 1, s)
         }
 
-        private fun drawHistoryDetail(c: Canvas, cx: Float, cy: Float, s: Float) {
-            val w = selectedWorkout ?: return
-            if (historySubPage == 0) {
-                pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.044f
-                c.drawText("${dateFmt.format(Date(w.startMs))} · ${w.sport.title}", cx, s * 0.15f, pSub)
-                val valid = selectedWorkoutPts.filter { !it.lat.isNaN() && !it.lon.isNaN() && (it.lat != 0.0 || it.lon != 0.0) }
-                if (valid.size >= 2) {
-                    var minLa = Double.MAX_VALUE; var maxLa = -Double.MAX_VALUE
-                    var minLo = Double.MAX_VALUE; var maxLo = -Double.MAX_VALUE
-                    for (p in valid) {
-                        if (p.lat < minLa) minLa = p.lat; if (p.lat > maxLa) maxLa = p.lat
-                        if (p.lon < minLo) minLo = p.lon; if (p.lon > maxLo) maxLo = p.lon
-                    }
-                    val midLa = (minLa + maxLa) / 2.0; val midLo = (minLo + maxLo) / 2.0
-                    val cosLa = cos(Math.toRadians(midLa)).coerceAtLeast(0.1)
-                    val sc = min((s * 0.56) / max((maxLo - minLo) * cosLa, 0.0002), (s * 0.36) / max(maxLa - minLa, 0.0002))
-                    pathTmp.reset()
-                    valid.forEachIndexed { idx, p ->
-                        val px = cx + ((p.lon - midLo) * cosLa * sc).toFloat()
-                        val py = s * 0.42f - ((p.lat - midLa) * sc).toFloat()
-                        if (idx == 0) pathTmp.moveTo(px, py) else pathTmp.lineTo(px, py)
-                    }
-                    pStroke.color = 0xFFFF6B00.toInt(); pStroke.strokeWidth = s * 0.013f
-                    c.drawPath(pathTmp, pStroke)
-                } else {
-                    pSub.color = 0xFF64748B.toInt(); pSub.textSize = s * 0.048f
-                    c.drawText("Нет GPS-трека", cx, s * 0.42f, pSub)
-                }
-                pText.color = Color.WHITE; pText.textSize = s * 0.090f
-                c.drawText("${fmtDist(w.distM)} км", cx, s * 0.74f, pText)
-                pSub.color = 0xFFCBD5E1.toInt(); pSub.textSize = s * 0.056f
-                c.drawText(fmtDur(w.activeMs), cx, s * 0.84f, pSub)
-                drawVDots(c, cx, cy, s * 0.43f, 0, s)
+        private fun dDet(c: Canvas, cx: Float, cy: Float, s: Float) {
+            val w = selW ?: return
+            if (hSub == 0) {
+                pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.044f; c.drawText("${dFmt.format(Date(w.startMs))} · ${w.sport.title}", cx, s * 0.15f, pu)
+                val v = selPts.filter { !it.lat.isNaN() && !it.lon.isNaN() && (it.lat != 0.0 || it.lon != 0.0) }
+                if (v.size >= 2) {
+                    var a0 = 999.0; var a1 = -999.0; var o0 = 999.0; var o1 = -999.0
+                    for (p in v) { if (p.lat < a0) a0 = p.lat; if (p.lat > a1) a1 = p.lat; if (p.lon < o0) o0 = p.lon; if (p.lon > o1) o1 = p.lon }
+                    val ma = (a0 + a1) / 2.0; val mo = (o0 + o1) / 2.0; val ca = cos(Math.toRadians(ma)).coerceAtLeast(0.1)
+                    val sc = min((s * 0.56) / max((o1 - o0) * ca, 0.0002), (s * 0.36) / max(a1 - a0, 0.0002))
+                    pth.reset(); v.forEachIndexed { idx, p -> val px = cx + ((p.lon - mo) * ca * sc).toFloat(); val py = s * 0.42f - ((p.lat - ma) * sc).toFloat(); if (idx == 0) pth.moveTo(px, py) else pth.lineTo(px, py) }
+                    ps.color = 0xFFFF6B00.toInt(); ps.strokeWidth = s * 0.013f; c.drawPath(pth, ps)
+                } else { pu.color = 0xFF64748B.toInt(); pu.textSize = s * 0.048f; c.drawText("Нет GPS-трека", cx, s * 0.42f, pu) }
+                pt.color = Color.WHITE; pt.textSize = s * 0.090f; c.drawText("${fKm(w.distM)} км", cx, s * 0.74f, pt)
+                pu.color = 0xFFCBD5E1.toInt(); pu.textSize = s * 0.056f; c.drawText(fDur(w.activeMs), cx, s * 0.84f, pu)
+                vDots(c, cx, cy, s * 0.43f, 0, s)
             } else {
-                val avgSpd = avgSpeedMs(w.distM, w.activeMs)
-                pSub.color = 0xFFCBD5E1.toInt(); pSub.textSize = s * 0.046f
-                c.drawText("${fmtPaceOrSpeed(avgSpd, w.sport.defaultKmh)} · ♥${w.avgHr} · +${w.ascentM.roundToInt()}м", cx, s * 0.18f, pSub)
-                val totalZ = w.zoneSec.sum().coerceAtLeast(1); val barW = s * 0.62f; var bx = cx - barW / 2f
-                for (z in 0 until 5) {
-                    val segW = barW * (w.zoneSec[z].toFloat() / totalZ.toFloat())
-                    if (segW > 2f) { pFill.color = HrZones.colorOf(z + 1); c.drawRect(bx, s * 0.23f, bx + segW - 2f, s * 0.265f, pFill) }
-                    bx += segW
+                pu.color = 0xFFCBD5E1.toInt(); pu.textSize = s * 0.046f; c.drawText("${fPace(avgSpd(w.distM, w.activeMs), w.sport.defaultKmh)} · ♥${w.avgHr} · +${w.ascentM.roundToInt()}м", cx, s * 0.18f, pu)
+                val tz = w.zoneSec.sum().coerceAtLeast(1); val bw = s * 0.62f; var bx = cx - bw / 2f
+                for (z in 0..4) { val sw = bw * (w.zoneSec[z].toFloat() / tz); if (sw > 2f) { pf.color = HrZones.colorOf(z + 1); c.drawRect(bx, s * 0.23f, bx + sw - 2f, s * 0.265f, pf) }; bx += sw }
+                val bh = s * 0.125f
+                rows[0].set(cx - s * 0.34f, s * 0.32f, cx + s * 0.34f, s * 0.32f + bh); pf.color = 0xFF1F242D.toInt(); c.drawRoundRect(rows[0], bh / 2f, bh / 2f, pf)
+                pt.color = 0xFF7DD3FC.toInt(); pt.textSize = s * 0.048f; c.drawText("На карту как фон", cx, rows[0].centerY() + s * 0.016f, pt)
+                rows[1].set(cx - s * 0.34f, s * 0.48f, cx - s * 0.02f, s * 0.48f + bh); pf.color = 0xFF16A34A.toInt(); c.drawRoundRect(rows[1], bh / 2f, bh / 2f, pf)
+                pt.color = Color.WHITE; pt.textSize = s * 0.050f; c.drawText(if (w.synced) ".fit ✓" else "В .fit", rows[1].centerX(), rows[1].centerY() + s * 0.016f, pt)
+                rows[2].set(cx + s * 0.02f, s * 0.48f, cx + s * 0.34f, s * 0.48f + bh); pf.color = 0xFF2563EB.toInt(); c.drawRoundRect(rows[2], bh / 2f, bh / 2f, pf)
+                c.drawText("В .gpx", rows[2].centerX(), rows[2].centerY() + s * 0.016f, pt)
+                rows[3].set(cx - s * 0.24f, s * 0.67f, cx + s * 0.24f, s * 0.80f); pt.color = 0xFFEF4444.toInt(); pt.textSize = s * 0.048f
+                c.drawText(if (System.currentTimeMillis() < delUntil) "Точно удалить?" else "Удалить", cx, rows[3].centerY() + s * 0.015f, pt)
+                vDots(c, cx, cy, s * 0.43f, 1, s)
+            }
+        }
+
+        private fun dPause(c: Canvas, cx: Float, cy: Float, s: Float) {
+            val p = TrackerState.isPaused || TrackerState.isAutoPaused
+            if (p) { ps.color = 0xFFD97706.toInt(); ps.strokeWidth = s * 0.018f; c.drawCircle(cx, cy, s * 0.485f, ps) }
+            pt.color = if (p) 0xFFF59E0B.toInt() else Color.WHITE; pt.textSize = s * 0.058f; c.drawText(if (p) "ПАУЗА" else TrackerState.sport.title, cx, s * 0.22f, pt)
+            pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.048f; c.drawText("${fDur(TrackerState.activeMs)} · ${fKm(TrackerState.distM)} км", cx, s * 0.30f, pu)
+            val bh = s * 0.20f; val d = s * 0.032f
+            stopR.set(cx - s * 0.38f, cy - bh * 0.55f, cx - s * 0.04f, cy + bh * 0.45f); pf.color = 0xFFE11D48.toInt(); c.drawRoundRect(stopR, bh / 2f, bh / 2f, pf)
+            ps.color = Color.WHITE; ps.strokeWidth = s * 0.016f; val sx = stopR.centerX(); val sy = stopR.centerY()
+            c.drawLine(sx - d, sy - d, sx + d, sy + d, ps); c.drawLine(sx + d, sy - d, sx - d, sy + d, ps)
+            pauseR.set(cx + s * 0.04f, cy - bh * 0.55f, cx + s * 0.38f, cy + bh * 0.45f); pf.color = 0xFF16A34A.toInt(); c.drawRoundRect(pauseR, bh / 2f, bh / 2f, pf)
+            val px = pauseR.centerX(); val py = pauseR.centerY(); pf.color = Color.WHITE
+            if (p) { pth.reset(); pth.moveTo(px - d * 0.7f, py - d); pth.lineTo(px + d * 1.1f, py); pth.lineTo(px - d * 0.7f, py + d); pth.close(); c.drawPath(pth, pf) }
+            else { c.drawRect(px - d * 0.85f, py - d, px - d * 0.25f, py + d, pf); c.drawRect(px + d * 0.25f, py - d, px + d * 0.85f, py + d, pf) }
+            pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.038f
+            c.drawText("Удерж. Стоп", sx, stopR.bottom + s * 0.055f, pu); c.drawText(if (p) "Продолжить" else "Пауза", px, pauseR.bottom + s * 0.055f, pu)
+            playR.set(cx - s * 0.20f, s * 0.72f, cx + s * 0.20f, s * 0.83f); pf.color = 0xFF1F242D.toInt(); c.drawRoundRect(playR, s * 0.055f, s * 0.055f, pf)
+            pu.color = 0xFFCBD5E1.toInt(); pu.textSize = s * 0.045f; c.drawText("Плеер", cx, playR.centerY() + s * 0.015f, pu)
+            hDots(c, cx, s * 0.92f, 3, 0, s)
+        }
+
+        private fun dMain(c: Canvas, cx: Float, cy: Float, s: Float) {
+            val p = TrackerState.isPaused || TrackerState.isAutoPaused; val z = HrZones.zoneOf(TrackerState.curHr)
+            val mc = if (amb) 0xFF9CA3AF.toInt() else 0xFFF8FAFC.toInt(); val sc = if (amb) 0xFF4B5563.toInt() else 0xFF64748B.toInt()
+            val ar = s * 0.45f; arc.set(cx - ar, cy - ar, cx + ar, cy + ar)
+            val st = floatArrayOf(140f, 193.5f, 247f, 300.5f, 354f)
+            for (i in 1..5) {
+                val act = i == z; if (amb && !act) continue
+                ps.color = if (amb) 0xFF1F5C3A.toInt() else HrZones.colorOf(i); ps.alpha = if (act) 255 else 75
+                ps.strokeWidth = if (act) s * (if (amb) 0.014f else 0.026f) else s * 0.013f; c.drawArc(arc, st[i - 1], 46f, false, ps)
+            }
+            ps.alpha = 255
+            if (p && !amb) { ps.color = 0xFFD97706.toInt(); ps.strokeWidth = s * 0.014f; c.drawCircle(cx, cy, s * 0.488f, ps) }
+            pt.color = mc; pt.textSize = s * 0.145f; c.drawText(fKm(TrackerState.distM), cx - s * 0.03f, s * 0.30f, pt)
+            pu.color = sc; pu.textSize = s * 0.048f; c.drawText("км", cx + s * 0.18f, s * 0.30f, pu)
+            if (!amb) { ps.color = 0xFF1E242E.toInt(); ps.strokeWidth = 2f; c.drawLine(cx - s * 0.28f, s * 0.36f, cx + s * 0.28f, s * 0.36f, ps) }
+            pt.color = mc; pt.textSize = s * 0.090f; c.drawText(fDur(TrackerState.activeMs), cx - s * 0.18f, s * 0.50f, pt)
+            pu.color = sc; pu.textSize = s * 0.036f; c.drawText(if (p) "ПАУЗА" else "ВРЕМЯ", cx - s * 0.18f, s * 0.56f, pu)
+            val hc = if (amb) mc else (if (z > 0) HrZones.colorOf(z) else mc)
+            pt.color = hc; pt.textSize = s * 0.098f; c.drawText(if (TrackerState.curHr > 0) "${TrackerState.curHr}" else "--", cx + s * 0.14f, s * 0.50f, pt)
+            heart(c, cx + s * 0.27f, s * 0.475f, s * 0.024f, if (amb) sc else hc)
+            pu.color = sc; pu.textSize = s * 0.036f; c.drawText(if (z > 0) "ПУЛЬС Z$z" else "ПУЛЬС", cx + s * 0.18f, s * 0.56f, pu)
+            pt.color = if (amb) mc else 0xFFFF8C1A.toInt(); pt.textSize = s * 0.135f; c.drawText(fPace(TrackerState.curSpeedMs, TrackerState.useKmh), cx - s * 0.03f, s * 0.74f, pt)
+            pu.color = sc; pu.textSize = s * 0.045f; c.drawText(if (TrackerState.useKmh) "км/ч" else "/км", cx + s * 0.17f, s * 0.74f, pu)
+            pu.textSize = s * 0.038f; c.drawText("ср. ${fPace(avgSpd(TrackerState.distM, TrackerState.activeMs), TrackerState.useKmh)}", cx, s * 0.805f, pu)
+            pu.textSize = s * 0.042f; c.drawText("${tFmt.format(Date())} · ${batPct()}%", cx, s * 0.875f, pu)
+            hDots(c, cx, s * 0.935f, 3, 1, s); vDots(c, cx, cy, s * 0.39f, 0, s)
+        }
+
+        private fun dExt(c: Canvas, cx: Float, cy: Float, s: Float) {
+            pu.color = 0xFF64748B.toInt(); pu.textSize = s * 0.040f; c.drawText(if (TrackerState.useKmh) "СРЕДНЯЯ СКОРОСТЬ" else "СРЕДНИЙ ТЕМП", cx, s * 0.18f, pu)
+            pt.color = Color.WHITE; pt.textSize = s * 0.105f; c.drawText(fPace(avgSpd(TrackerState.distM, TrackerState.activeMs), TrackerState.useKmh), cx, s * 0.30f, pt)
+            ps.color = 0xFF1F242D.toInt(); ps.strokeWidth = 2f
+            c.drawLine(cx - s * 0.32f, s * 0.35f, cx + s * 0.32f, s * 0.35f, ps); c.drawLine(cx, s * 0.35f, cx, s * 0.75f, ps); c.drawLine(cx - s * 0.32f, s * 0.56f, cx + s * 0.32f, s * 0.56f, ps)
+            pt.color = 0xFF22C55E.toInt(); pt.textSize = s * 0.075f; c.drawText("+${TrackerState.ascentM.roundToInt()}м", cx - s * 0.17f, s * 0.47f, pt)
+            pu.color = 0xFF64748B.toInt(); pu.textSize = s * 0.036f; c.drawText("ПОДЪЁМ", cx - s * 0.17f, s * 0.53f, pu)
+            pt.color = 0xFF38BDF8.toInt(); c.drawText("-${TrackerState.descentM.roundToInt()}м", cx + s * 0.17f, s * 0.47f, pt); c.drawText("СПУСК", cx + s * 0.17f, s * 0.53f, pu)
+            pt.color = 0xFFE5E7EB.toInt(); c.drawText(if (TrackerState.curAltM.isNaN()) "--" else "${TrackerState.curAltM.roundToInt()}м", cx - s * 0.17f, s * 0.67f, pt); c.drawText("ВЫСОТА", cx - s * 0.17f, s * 0.73f, pu)
+            c.drawText(if (TrackerState.curCad > 0) "${TrackerState.curCad}" else "--", cx + s * 0.17f, s * 0.67f, pt); c.drawText("КАДЕНС", cx + s * 0.17f, s * 0.73f, pu)
+            pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.044f; c.drawText("GPS ±${if (TrackerState.gpsLocked) TrackerState.gpsAccuracyM.roundToInt() else 99}м", cx, s * 0.85f, pu)
+            vDots(c, cx, cy, s * 0.43f, 1, s)
+        }
+
+        private fun dMap(c: Canvas, cx: Float, cy: Float, s: Float) {
+            val rt = TrackerState.preloadedRoute; val pts = synchronized(TrackerState.points) { TrackerState.points.toList() }
+            val hasP = !TrackerState.curLat.isNaN() && !TrackerState.curLon.isNaN()
+            val rLa = when { hasP -> TrackerState.curLat; rt != null && rt.points.isNotEmpty() -> rt.points[0].lat; else -> Double.NaN }
+            val rLo = when { hasP -> TrackerState.curLon; rt != null && rt.points.isNotEmpty() -> rt.points[0].lon; else -> Double.NaN }
+            val scM = zooms[zIdx]; val mpp = (scM * 2.0) / (s * 0.82)
+            if (!rLa.isNaN()) {
+                val mLa = 111320.0; val mLo = 111320.0 * cos(Math.toRadians(rLa)).coerceAtLeast(0.1)
+                if (rt != null && rt.points.size >= 2) {
+                    pth.reset(); rt.points.forEachIndexed { i, p -> val x = cx + ((p.lon - rLo) * mLo / mpp).toFloat(); val y = cy - ((p.lat - rLa) * mLa / mpp).toFloat(); if (i == 0) pth.moveTo(x, y) else pth.lineTo(x, y) }
+                    ps.color = if (amb) 0xFF525860.toInt() else 0xFF38BDF8.toInt(); ps.strokeWidth = s * 0.007f; c.drawPath(pth, ps)
                 }
-                val btnH = s * 0.125f
-                rowRects[0].set(cx - s * 0.34f, s * 0.32f, cx + s * 0.34f, s * 0.32f + btnH)
-                pFill.color = 0xFF1F242D.toInt(); c.drawRoundRect(rowRects[0], btnH / 2f, btnH / 2f, pFill)
-                pText.color = 0xFF7DD3FC.toInt(); pText.textSize = s * 0.048f
-                c.drawText("На карту как фон", cx, rowRects[0].centerY() + s * 0.016f, pText)
-
-                rowRects[1].set(cx - s * 0.34f, s * 0.48f, cx - s * 0.02f, s * 0.48f + btnH)
-                pFill.color = 0xFF16A34A.toInt(); c.drawRoundRect(rowRects[1], btnH / 2f, btnH / 2f, pFill)
-                pText.color = Color.WHITE; pText.textSize = s * 0.050f
-                c.drawText(if (w.synced) ".fit ✓" else "В .fit", rowRects[1].centerX(), rowRects[1].centerY() + s * 0.016f, pText)
-
-                rowRects[2].set(cx + s * 0.02f, s * 0.48f, cx + s * 0.34f, s * 0.48f + btnH)
-                pFill.color = 0xFF2563EB.toInt(); c.drawRoundRect(rowRects[2], btnH / 2f, btnH / 2f, pFill)
-                c.drawText("В .gpx", rowRects[2].centerX(), rowRects[2].centerY() + s * 0.016f, pText)
-
-                rowRects[3].set(cx - s * 0.24f, s * 0.67f, cx + s * 0.24f, s * 0.80f)
-                pText.color = 0xFFEF4444.toInt(); pText.textSize = s * 0.048f
-                c.drawText(if (System.currentTimeMillis() < deleteConfirmUntilMs) "Точно удалить?" else "Удалить", cx, rowRects[3].centerY() + s * 0.015f, pText)
-                drawVDots(c, cx, cy, s * 0.43f, 1, s)
-            }
-        }
-
-        private fun drawPauseScreen(c: Canvas, cx: Float, cy: Float, s: Float) {
-            val paused = TrackerState.isPaused || TrackerState.isAutoPaused
-            if (paused) { pStroke.color = 0xFFD97706.toInt(); pStroke.strokeWidth = s * 0.018f; c.drawCircle(cx, cy, s * 0.485f, pStroke) }
-            pText.color = if (paused) 0xFFF59E0B.toInt() else Color.WHITE; pText.textSize = s * 0.058f
-            c.drawText(if (paused) "ПАУЗА" else TrackerState.sport.title, cx, s * 0.22f, pText)
-            pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.048f
-            c.drawText("${fmtDur(TrackerState.activeMs)} · ${fmtDist(TrackerState.distM)} км", cx, s * 0.30f, pSub)
-
-            val btnH = s * 0.20f; val d = s * 0.032f
-            stopBtnRect.set(cx - s * 0.38f, cy - btnH * 0.55f, cx - s * 0.04f, cy + btnH * 0.45f)
-            pFill.color = 0xFFE11D48.toInt(); c.drawRoundRect(stopBtnRect, btnH / 2f, btnH / 2f, pFill)
-            pStroke.color = Color.WHITE; pStroke.strokeWidth = s * 0.016f
-            val sx = stopBtnRect.centerX(); val sy = stopBtnRect.centerY()
-            c.drawLine(sx - d, sy - d, sx + d, sy + d, pStroke); c.drawLine(sx + d, sy - d, sx - d, sy + d, pStroke)
-
-            pauseBtnRect.set(cx + s * 0.04f, cy - btnH * 0.55f, cx + s * 0.38f, cy + btnH * 0.45f)
-            pFill.color = 0xFF16A34A.toInt(); c.drawRoundRect(pauseBtnRect, btnH / 2f, btnH / 2f, pFill)
-            val px = pauseBtnRect.centerX(); val py = pauseBtnRect.centerY(); pFill.color = Color.WHITE
-            if (paused) {
-                pathTmp.reset(); pathTmp.moveTo(px - d * 0.7f, py - d); pathTmp.lineTo(px + d * 1.1f, py); pathTmp.lineTo(px - d * 0.7f, py + d); pathTmp.close()
-                c.drawPath(pathTmp, pFill)
-            } else {
-                c.drawRect(px - d * 0.85f, py - d, px - d * 0.25f, py + d, pFill)
-                c.drawRect(px + d * 0.25f, py - d, px + d * 0.85f, py + d, pFill)
-            }
-
-            pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.038f
-            c.drawText("Удерж. Стоп", sx, stopBtnRect.bottom + s * 0.055f, pSub)
-            c.drawText(if (paused) "Продолжить" else "Пауза", px, pauseBtnRect.bottom + s * 0.055f, pSub)
-
-            playerBtnRect.set(cx - s * 0.20f, s * 0.72f, cx + s * 0.20f, s * 0.83f)
-            pFill.color = 0xFF1F242D.toInt(); c.drawRoundRect(playerBtnRect, s * 0.055f, s * 0.055f, pFill)
-            pSub.color = 0xFFCBD5E1.toInt(); pSub.textSize = s * 0.045f
-            c.drawText("Плеер", cx, playerBtnRect.centerY() + s * 0.015f, pSub)
-            drawHDots(c, cx, s * 0.92f, 3, 0, s)
-        }
-
-        private fun drawMainDigits(c: Canvas, cx: Float, cy: Float, s: Float) {
-            val paused = TrackerState.isPaused || TrackerState.isAutoPaused
-            val zone = HrZones.zoneOf(TrackerState.curHr)
-            val mainCol = if (isAmbient) 0xFF9CA3AF.toInt() else 0xFFF8FAFC.toInt()
-            val subCol = if (isAmbient) 0xFF4B5563.toInt() else 0xFF64748B.toInt()
-
-            val arcR = s * 0.45f; arcRect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR)
-            val starts = floatArrayOf(140f, 193.5f, 247f, 300.5f, 354f)
-            for (z in 1..5) {
-                val active = (z == zone)
-                if (isAmbient && !active) continue
-                pStroke.color = if (isAmbient) 0xFF1F5C3A.toInt() else HrZones.colorOf(z)
-                pStroke.alpha = if (active) 255 else 75
-                pStroke.strokeWidth = if (active) s * (if (isAmbient) 0.014f else 0.026f) else s * 0.013f
-                c.drawArc(arcRect, starts[z - 1], 46f, false, pStroke)
-            }
-            pStroke.alpha = 255
-            if (paused && !isAmbient) { pStroke.color = 0xFFD97706.toInt(); pStroke.strokeWidth = s * 0.014f; c.drawCircle(cx, cy, s * 0.488f, pStroke) }
-
-            pText.color = mainCol; pText.textSize = s * 0.145f
-            c.drawText(fmtDist(TrackerState.distM), cx - s * 0.03f, s * 0.30f, pText)
-            pSub.color = subCol; pSub.textSize = s * 0.048f
-            c.drawText("км", cx + s * 0.18f, s * 0.30f, pSub)
-
-            if (!isAmbient) {
-                pStroke.color = 0xFF1E242E.toInt(); pStroke.strokeWidth = 2f
-                c.drawLine(cx - s * 0.28f, s * 0.36f, cx + s * 0.28f, s * 0.36f, pStroke)
-            }
-
-            pText.color = mainCol; pText.textSize = s * 0.090f
-            c.drawText(fmtDur(TrackerState.activeMs), cx - s * 0.18f, s * 0.50f, pText)
-            pSub.color = subCol; pSub.textSize = s * 0.036f
-            c.drawText(if (paused) "ПАУЗА" else "ВРЕМЯ", cx - s * 0.18f, s * 0.56f, pSub)
-
-            val hrCol = if (isAmbient) mainCol else (if (zone > 0) HrZones.colorOf(zone) else mainCol)
-            pText.color = hrCol; pText.textSize = s * 0.098f
-            c.drawText(if (TrackerState.curHr > 0) "${TrackerState.curHr}" else "--", cx + s * 0.14f, s * 0.50f, pText)
-            drawHeart(c, cx + s * 0.27f, s * 0.475f, s * 0.024f, if (isAmbient) subCol else hrCol)
-            pSub.color = subCol; pSub.textSize = s * 0.036f
-            c.drawText(if (zone > 0) "ПУЛЬС Z$zone" else "ПУЛЬС", cx + s * 0.18f, s * 0.56f, pSub)
-
-            val paceStr = fmtPaceOrSpeed(TrackerState.curSpeedMs, TrackerState.useKmh)
-            pText.color = if (isAmbient) mainCol else 0xFFFF8C1A.toInt(); pText.textSize = s * 0.135f
-            c.drawText(paceStr, cx - s * 0.03f, s * 0.74f, pText)
-            pSub.color = subCol; pSub.textSize = s * 0.045f
-            c.drawText(if (TrackerState.useKmh) "км/ч" else "/км", cx + s * 0.17f, s * 0.74f, pSub)
-
-            val avgStr = fmtPaceOrSpeed(avgSpeedMs(TrackerState.distM, TrackerState.activeMs), TrackerState.useKmh)
-            pSub.color = subCol; pSub.textSize = s * 0.038f
-            c.drawText("ср. $avgStr", cx, s * 0.805f, pSub)
-            pSub.textSize = s * 0.042f
-            c.drawText("${timeFmt.format(Date())} · ${getBatteryPct()}%", cx, s * 0.875f, pSub)
-
-            drawHDots(c, cx, s * 0.935f, 3, 1, s)
-            drawVDots(c, cx, cy, s * 0.39f, 0, s)
-        }
-
-        private fun drawExtraMetrics(c: Canvas, cx: Float, cy: Float, s: Float) {
-            val avgStr = fmtPaceOrSpeed(avgSpeedMs(TrackerState.distM, TrackerState.activeMs), TrackerState.useKmh)
-            pSub.color = 0xFF64748B.toInt(); pSub.textSize = s * 0.040f
-            c.drawText(if (TrackerState.useKmh) "СРЕДНЯЯ СКОРОСТЬ" else "СРЕДНИЙ ТЕМП", cx, s * 0.18f, pSub)
-            pText.color = Color.WHITE; pText.textSize = s * 0.105f
-            c.drawText(avgStr, cx, s * 0.30f, pText)
-
-            pStroke.color = 0xFF1F242D.toInt(); pStroke.strokeWidth = 2f
-            c.drawLine(cx - s * 0.32f, s * 0.35f, cx + s * 0.32f, s * 0.35f, pStroke)
-            c.drawLine(cx, s * 0.35f, cx, s * 0.75f, pStroke)
-            c.drawLine(cx - s * 0.32f, s * 0.56f, cx + s * 0.32f, s * 0.56f, pStroke)
-
-            pText.color = 0xFF22C55E.toInt(); pText.textSize = s * 0.075f
-            c.drawText("+${TrackerState.ascentM.roundToInt()}м", cx - s * 0.17f, s * 0.47f, pText)
-            pSub.color = 0xFF64748B.toInt(); pSub.textSize = s * 0.036f
-            c.drawText("ПОДЪЁМ", cx - s * 0.17f, s * 0.53f, pSub)
-
-            pText.color = 0xFF38BDF8.toInt(); pText.textSize = s * 0.075f
-            c.drawText("-${TrackerState.descentM.roundToInt()}м", cx + s * 0.17f, s * 0.47f, pText)
-            c.drawText("СПУСК", cx + s * 0.17f, s * 0.53f, pSub)
-
-            pText.color = 0xFFE5E7EB.toInt(); pText.textSize = s * 0.075f
-            c.drawText(if (TrackerState.curAltM.isNaN()) "--" else "${TrackerState.curAltM.roundToInt()}м", cx - s * 0.17f, s * 0.67f, pText)
-            c.drawText("ВЫСОТА", cx - s * 0.17f, s * 0.73f, pSub)
-
-            c.drawText(if (TrackerState.curCad > 0) "${TrackerState.curCad}" else "--", cx + s * 0.17f, s * 0.67f, pText)
-            c.drawText("КАДЕНС", cx + s * 0.17f, s * 0.73f, pSub)
-
-            pSub.color = 0xFF94A3B8.toInt(); pSub.textSize = s * 0.044f
-            c.drawText("GPS ±${if (TrackerState.gpsLocked) TrackerState.gpsAccuracyM.roundToInt() else 99}м", cx, s * 0.85f, pSub)
-            drawVDots(c, cx, cy, s * 0.43f, 1, s)
-        }
-
-        private fun drawMapScreen(c: Canvas, cx: Float, cy: Float, s: Float) {
-            val route = TrackerState.preloadedRoute
-            val ptsCopy = synchronized(TrackerState.points) { TrackerState.points.toList() }
-            val hasPos = !TrackerState.curLat.isNaN() && !TrackerState.curLon.isNaN()
-            val refLat = when { hasPos -> TrackerState.curLat; route != null && route.points.isNotEmpty() -> route.points[0].lat; else -> Double.NaN }
-            val refLon = when { hasPos -> TrackerState.curLon; route != null && route.points.isNotEmpty() -> route.points[0].lon; else -> Double.NaN }
-            val scaleM = zoomStepsM[zoomIdx]
-            val mPerPx = (scaleM * 2.0) / (s * 0.82)
-
-            if (!refLat.isNaN()) {
-                val mPerLat = 111320.0
-                val mPerLon = 111320.0 * cos(Math.toRadians(refLat)).coerceAtLeast(0.1)
-
-                if (route != null && route.points.size >= 2) {
-                    pathTmp.reset()
-                    route.points.forEachIndexed { i, p ->
-                        val px = cx + ((p.lon - refLon) * mPerLon / mPerPx).toFloat()
-                        val py = cy - ((p.lat - refLat) * mPerLat / mPerPx).toFloat()
-                        if (i == 0) pathTmp.moveTo(px, py) else pathTmp.lineTo(px, py)
-                    }
-                    pStroke.color = if (isAmbient) 0xFF525860.toInt() else 0xFF38BDF8.toInt()
-                    pStroke.strokeWidth = s * 0.007f
-                    c.drawPath(pathTmp, pStroke)
-                }
-
-                var started = false; pathTmp.reset()
-                for (p in ptsCopy) {
+                var st = false; pth.reset()
+                for (p in pts) {
                     if (p.lat.isNaN() || p.lon.isNaN() || (p.lat == 0.0 && p.lon == 0.0)) continue
-                    val px = cx + ((p.lon - refLon) * mPerLon / mPerPx).toFloat()
-                    val py = cy - ((p.lat - refLat) * mPerLat / mPerPx).toFloat()
-                    if (!started) { pathTmp.moveTo(px, py); started = true } else pathTmp.lineTo(px, py)
+                    val x = cx + ((p.lon - rLo) * mLo / mpp).toFloat(); val y = cy - ((p.lat - rLa) * mLa / mpp).toFloat()
+                    if (!st) { pth.moveTo(x, y); st = true } else pth.lineTo(x, y)
                 }
-                if (started) {
-                    pStroke.color = if (isAmbient) 0xFFD1D5DB.toInt() else 0xFFFF6B00.toInt()
-                    pStroke.strokeWidth = s * 0.015f
-                    c.drawPath(pathTmp, pStroke)
+                if (st) { ps.color = if (amb) 0xFFD1D5DB.toInt() else 0xFFFF6B00.toInt(); ps.strokeWidth = s * 0.015f; c.drawPath(pth, ps) }
+                if (hasP) {
+                    c.save(); c.rotate(TrackerState.curBearing, cx, cy); val a = s * 0.028f
+                    pth.reset(); pth.moveTo(cx, cy - a * 1.2f); pth.lineTo(cx + a * 0.9f, cy + a); pth.lineTo(cx, cy + a * 0.45f); pth.lineTo(cx - a * 0.9f, cy + a); pth.close()
+                    pf.color = if (amb) 0xFFD1D5DB.toInt() else Color.WHITE; c.drawPath(pth, pf); c.restore()
                 }
-
-                if (hasPos) {
-                    c.save(); c.rotate(TrackerState.curBearing, cx, cy)
-                    val a = s * 0.028f
-                    pathTmp.reset(); pathTmp.moveTo(cx, cy - a * 1.2f); pathTmp.lineTo(cx + a * 0.9f, cy + a)
-                    pathTmp.lineTo(cx, cy + a * 0.45f); pathTmp.lineTo(cx - a * 0.9f, cy + a); pathTmp.close()
-                    pFill.color = if (isAmbient) 0xFFD1D5DB.toInt() else Color.WHITE
-                    c.drawPath(pathTmp, pFill); c.restore()
-                }
-            } else {
-                pSub.color = 0xFF64748B.toInt(); pSub.textSize = s * 0.048f
-                c.drawText("Поиск GPS...", cx, cy, pSub)
-            }
-
-            val barPx = (scaleM * 0.5 / mPerPx).toFloat().coerceIn(s * 0.08f, s * 0.16f)
-            val bx = s * 0.08f
-            pStroke.color = if (isAmbient) 0xFF4B5563.toInt() else 0xFF64748B.toInt(); pStroke.strokeWidth = 2f
-            c.drawLine(bx, cy, bx + barPx, cy, pStroke); c.drawLine(bx, cy - 5f, bx, cy, pStroke); c.drawLine(bx + barPx, cy - 5f, bx + barPx, cy, pStroke)
-            pSub.color = pStroke.color; pSub.textSize = s * 0.034f
-            c.drawText(if (scaleM >= 1000f) "${(scaleM / 1000f).roundToInt()} км" else "${scaleM.roundToInt()} м", bx + barPx / 2f, cy + s * 0.045f, pSub)
-
-            pFill.shader = LinearGradient(0f, 0f, 0f, s * 0.28f, 0xF0000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, width.toFloat(), s * 0.28f, pFill)
-            pFill.shader = LinearGradient(0f, s * 0.72f, 0f, s, 0x00000000, 0xF0000000.toInt(), Shader.TileMode.CLAMP)
-            c.drawRect(0f, s * 0.72f, width.toFloat(), height.toFloat(), pFill)
-            pFill.shader = null
-
-            val zone = HrZones.zoneOf(TrackerState.curHr)
-            if (zone > 0) {
-                val rArc = s * 0.47f; arcRect.set(cx - rArc, cy - rArc, cx + rArc, cy + rArc)
-                pStroke.color = if (isAmbient) 0xFF1F5C3A.toInt() else HrZones.colorOf(zone); pStroke.strokeWidth = s * 0.014f
-                c.drawArc(arcRect, 250f, 40f, false, pStroke)
-            }
-
-            val mainCol = if (isAmbient) 0xFF9CA3AF.toInt() else 0xFFF8FAFC.toInt()
-            val subCol = if (isAmbient) 0xFF6B7280.toInt() else 0xFF94A3B8.toInt()
-            pSub.color = subCol; pSub.textSize = s * 0.044f
-            c.drawText(fmtDur(TrackerState.activeMs), cx, s * 0.145f, pSub)
-            pText.color = mainCol; pText.textSize = s * 0.080f
-            c.drawText(fmtPaceOrSpeed(TrackerState.curSpeedMs, TrackerState.useKmh) + if (TrackerState.useKmh) " км/ч" else " /км", cx, s * 0.235f, pText)
-
-            pText.color = mainCol; pText.textSize = s * 0.058f
-            val distTxt = if (route != null && route.totalDistM > 100.0)
-                String.format(Locale.US, "%.1f/%.1f", TrackerState.distM / 1000.0, route.totalDistM / 1000.0)
-            else "${fmtDist(TrackerState.distM)} км"
-            c.drawText(distTxt, cx - s * 0.14f, s * 0.83f, pText)
-
-            val hrCol = if (isAmbient) mainCol else (if (zone > 0) HrZones.colorOf(zone) else mainCol)
-            pText.color = hrCol; pText.textSize = s * 0.062f
-            c.drawText(if (TrackerState.curHr > 0) "${TrackerState.curHr}" else "--", cx + s * 0.13f, s * 0.83f, pText)
-            drawHeart(c, cx + s * 0.23f, s * 0.81f, s * 0.020f, if (isAmbient) subCol else hrCol)
-
-            drawHDots(c, cx, s * 0.93f, 3, 2, s)
+            } else { pu.color = 0xFF64748B.toInt(); pu.textSize = s * 0.048f; c.drawText("Поиск GPS...", cx, cy, pu) }
+            val bp = (scM * 0.5 / mpp).toFloat().coerceIn(s * 0.08f, s * 0.16f); val bx = s * 0.08f
+            ps.color = if (amb) 0xFF4B5563.toInt() else 0xFF64748B.toInt(); ps.strokeWidth = 2f
+            c.drawLine(bx, cy, bx + bp, cy, ps); c.drawLine(bx, cy - 5f, bx, cy, ps); c.drawLine(bx + bp, cy - 5f, bx + bp, cy, ps)
+            pu.color = ps.color; pu.textSize = s * 0.034f; c.drawText(if (scM >= 1000f) "${(scM / 1000f).roundToInt()} км" else "${scM.roundToInt()} м", bx + bp / 2f, cy + s * 0.045f, pu)
+            pf.shader = LinearGradient(0f, 0f, 0f, s * 0.28f, 0xF0000000.toInt(), 0x00000000, Shader.TileMode.CLAMP); c.drawRect(0f, 0f, width.toFloat(), s * 0.28f, pf)
+            pf.shader = LinearGradient(0f, s * 0.72f, 0f, s, 0x00000000, 0xF0000000.toInt(), Shader.TileMode.CLAMP); c.drawRect(0f, s * 0.72f, width.toFloat(), height.toFloat(), pf); pf.shader = null
+            val z = HrZones.zoneOf(TrackerState.curHr)
+            if (z > 0) { val ra = s * 0.47f; arc.set(cx - ra, cy - ra, cx + ra, cy + ra); ps.color = if (amb) 0xFF1F5C3A.toInt() else HrZones.colorOf(z); ps.strokeWidth = s * 0.014f; c.drawArc(arc, 250f, 40f, false, ps) }
+            val mc = if (amb) 0xFF9CA3AF.toInt() else 0xFFF8FAFC.toInt(); val sc = if (amb) 0xFF6B7280.toInt() else 0xFF94A3B8.toInt()
+            pu.color = sc; pu.textSize = s * 0.044f; c.drawText(fDur(TrackerState.activeMs), cx, s * 0.145f, pu)
+            pt.color = mc; pt.textSize = s * 0.080f; c.drawText(fPace(TrackerState.curSpeedMs, TrackerState.useKmh) + if (TrackerState.useKmh) " км/ч" else " /км", cx, s * 0.235f, pt)
+            pt.textSize = s * 0.058f
+            val dt = if (rt != null && rt.totalDistM > 100.0) String.format(Locale.US, "%.1f/%.1f", TrackerState.distM / 1000.0, rt.totalDistM / 1000.0) else "${fKm(TrackerState.distM)} км"
+            c.drawText(dt, cx - s * 0.14f, s * 0.83f, pt)
+            val hc = if (amb) mc else (if (z > 0) HrZones.colorOf(z) else mc)
+            pt.color = hc; pt.textSize = s * 0.062f; c.drawText(if (TrackerState.curHr > 0) "${TrackerState.curHr}" else "--", cx + s * 0.13f, s * 0.83f, pt)
+            heart(c, cx + s * 0.23f, s * 0.81f, s * 0.020f, if (amb) sc else hc)
+            hDots(c, cx, s * 0.93f, 3, 2, s)
         }
     }
 }
