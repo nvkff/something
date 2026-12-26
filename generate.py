@@ -65,8 +65,8 @@ android {
         applicationId = "com.skitracker.wear"
         minSdk = 30
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
     }
     signingConfigs {
         create("release") {
@@ -117,8 +117,8 @@ android {
         applicationId = "com.skitracker.wear"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
     }
     signingConfigs {
         create("release") {
@@ -354,7 +354,8 @@ enum class SportType(val title: String, val fitCode: Int, val defaultKmh: Boolea
     SKI_XC("Лыжные гонки", 12, false),
     KAYAK("Байдарка", 41, true),
     RUN("Бег на улице", 1, false),
-    HIKE("Поход", 17, false);
+    HIKE("Поход", 17, false),
+    OTHER("Другое", 0, false);
     companion object { fun fromName(s: String) = values().firstOrNull { it.name == s } ?: SKI_XC }
 }
 
@@ -366,6 +367,7 @@ data class PreloadedRoute(val id: String, val name: String, val points: List<Lat
 object HrZones {
     fun zoneOf(hr: Int, maxHr: Int = 190): Int = if (hr <= 0) 0 else when (hr * 100 / maxHr) { in 0..59 -> 1; in 60..69 -> 2; in 70..79 -> 3; in 80..89 -> 4; else -> 5 }
     fun colorOf(z: Int): Int = when (z) { 1 -> 0xFF38BDF8.toInt(); 2 -> 0xFF2DD4BF.toInt(); 3 -> 0xFF22C55E.toInt(); 4 -> 0xFFF59E0B.toInt(); 5 -> 0xFFEF4444.toInt(); else -> 0xFF64748B.toInt() }
+    fun dimColorOf(z: Int): Int = when (z) { 1 -> 0xFF1D5C7A.toInt(); 2 -> 0xFF17665D.toInt(); 3 -> 0xFF1B5E3A.toInt(); 4 -> 0xFF7A520B.toInt(); 5 -> 0xFF7A2323.toInt(); else -> 0xFF374151.toInt() }
 }
 
 object GeoMath {
@@ -748,23 +750,18 @@ class TrackerService : Service(), LocationListener, SensorEventListener {
     }
 
     override fun onLocationChanged(loc: Location) {
-        // Отбрасываем только совсем старый кэш (> 15 сек), без лимитов скорости/скачков
         val ageNs = SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos
         if (ageNs > 15_000_000_000L) return
-
         TrackerState.gpsAccuracyM = if (loc.hasAccuracy()) loc.accuracy else 999f
         TrackerState.gpsLocked = true
         lastLocElapsedNs = loc.elapsedRealtimeNanos
-
         TrackerState.curLat = loc.latitude
         TrackerState.curLon = loc.longitude
         if (loc.hasBearing() && loc.speed > 0.8f) TrackerState.curBearing = loc.bearing
-
         if (loc.hasAltitude()) {
             if (!baroCal && !lastBaro.isNaN()) { baroOff = loc.altitude - lastBaro; baroCal = true; baroRef = loc.altitude }
             if (lastBaro.isNaN()) TrackerState.curAltM = loc.altitude
         }
-
         if (TrackerState.isRecording && !TrackerState.isPaused) {
             val prev = lastLoc
             if (prev != null) {
@@ -773,10 +770,7 @@ class TrackerService : Service(), LocationListener, SensorEventListener {
                     if (!TrackerState.isAutoPaused) { TrackerState.distM += d; spds.addLast(System.currentTimeMillis() to TrackerState.distM) }
                     lastLoc = loc
                 }
-            } else {
-                lastLoc = loc
-                spds.addLast(System.currentTimeMillis() to TrackerState.distM)
-            }
+            } else { lastLoc = loc; spds.addLast(System.currentTimeMillis() to TrackerState.distM) }
         }
         TrackerState.onUpdate?.invoke()
     }
@@ -804,6 +798,8 @@ class TrackerService : Service(), LocationListener, SensorEventListener {
 wf("app/src/main/java/com/skitracker/wear/MainActivity.kt", r"""package com.skitracker.wear
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.*
@@ -922,19 +918,23 @@ class MainActivity : ComponentActivity() {
         private val ps = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         private val pt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
         private val pu = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
-        private val arc = RectF(); private val stopR = RectF(); private val pauseR = RectF(); private val goR = RectF(); private val gearR = RectF()
-        private val rows = Array(4) { RectF() }; private val pth = Path()
+        private val arc = RectF(); private val stopR = RectF(); private val stopRingR = RectF(); private val pauseR = RectF(); private val goR = RectF(); private val gearR = RectF()
+        private val rows = Array(5) { RectF() }; private val pth = Path()
+        private val stopRingPath = Path(); private val stopProgPath = Path(); private val stopMeasure = PathMeasure()
 
         private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat().coerceAtLeast(14f)
         private val uiHandler = Handler(Looper.getMainLooper())
         private var vt: VelocityTracker? = null
         private var anim: ValueAnimator? = null
+        private var pendingCommit: (() -> Unit)? = null
         private var downX = 0f; private var downY = 0f; private var lastY = 0f
         private var dragAxis = 0
         private var dragX = 0f; private var dragY = 0f
         private var sportScrollY = 0f; private var histScrollY = 0f
         private var rotaryAccum = 0f
         private var holdingStop = false
+        private var stopHoldStartMs = 0L
+        private val stopHoldDurMs = 650L
         private var longPressFired = false
 
         private val stopHoldRun = Runnable {
@@ -950,21 +950,36 @@ class MainActivity : ComponentActivity() {
 
         init { isFocusable = true; isFocusableInTouchMode = true }
 
-        fun resetOffsets() { anim?.cancel(); dragX = 0f; dragY = 0f; dragAxis = 0 }
+        fun resetOffsets() {
+            pendingCommit = null; anim?.cancel(); anim = null
+            dragX = 0f; dragY = 0f; dragAxis = 0
+        }
+
+        private fun cancelAndCommitAnim() {
+            val c = pendingCommit; pendingCommit = null
+            anim?.cancel(); anim = null
+            c?.invoke()
+        }
 
         fun goToPage(target: Int) {
             if (target == wPage || target !in 0..2) return
+            cancelAndCommitAnim()
             val dir = if (target > wPage) -width.toFloat() else width.toFloat()
             animateDragX(dragX, dir) { wPage = target; wSub = 0; dragX = 0f; invalidate() }
         }
 
         private fun animateDragX(from: Float, to: Float, onEnd: () -> Unit) {
             anim?.cancel()
+            pendingCommit = onEnd
+            var cancelled = false
             anim = ValueAnimator.ofFloat(from, to).apply {
-                duration = 200L; interpolator = DecelerateInterpolator()
+                duration = 190L; interpolator = DecelerateInterpolator()
                 addUpdateListener { dragX = it.animatedValue as Float; invalidate() }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) { onEnd() }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (!cancelled) { val c = pendingCommit; pendingCommit = null; c?.invoke() }
+                    }
                 })
                 start()
             }
@@ -972,21 +987,26 @@ class MainActivity : ComponentActivity() {
 
         private fun animateDragY(from: Float, to: Float, onEnd: () -> Unit) {
             anim?.cancel()
+            pendingCommit = onEnd
+            var cancelled = false
             anim = ValueAnimator.ofFloat(from, to).apply {
-                duration = 200L; interpolator = DecelerateInterpolator()
+                duration = 190L; interpolator = DecelerateInterpolator()
                 addUpdateListener { dragY = it.animatedValue as Float; invalidate() }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) { onEnd() }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (!cancelled) { val c = pendingCommit; pendingCommit = null; c?.invoke() }
+                    }
                 })
                 start()
             }
         }
 
         private fun animateScroll(isSport: Boolean, targetY: Float) {
-            anim?.cancel()
+            pendingCommit = null; anim?.cancel()
             val start = if (isSport) sportScrollY else histScrollY
             anim = ValueAnimator.ofFloat(start, targetY).apply {
-                duration = 220L; interpolator = DecelerateInterpolator()
+                duration = 200L; interpolator = DecelerateInterpolator()
                 addUpdateListener {
                     val v = it.animatedValue as Float
                     if (isSport) sportScrollY = v else histScrollY = v
@@ -996,7 +1016,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        private fun maxSportScroll(s: Float): Float = (s * 0.22f).coerceAtLeast(10f)
+        private fun maxSportScroll(s: Float): Float = (5 * s * 0.174f - s * 0.56f).coerceAtLeast(10f)
         private fun maxHistScroll(s: Float): Float = max(0f, workouts.size * s * 0.25f - s * 0.56f)
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -1005,12 +1025,13 @@ class MainActivity : ComponentActivity() {
 
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    anim?.cancel()
+                    cancelAndCommitAnim()
                     downX = e.x; downY = e.y; lastY = e.y
                     dragAxis = 0; longPressFired = false; holdingStop = false
                     if (scr == Scr.REC && wPage == 0 && stopR.contains(e.x, e.y)) {
                         holdingStop = true
-                        uiHandler.postDelayed(stopHoldRun, 650L)
+                        stopHoldStartMs = SystemClock.uptimeMillis()
+                        uiHandler.postDelayed(stopHoldRun, stopHoldDurMs)
                         invalidate()
                     }
                 }
@@ -1072,19 +1093,19 @@ class MainActivity : ComponentActivity() {
             val goRight = dragX > th || vx > 550f
             when (scr) {
                 Scr.SPORTS -> if (goLeft) animateDragX(dragX, -width.toFloat()) { reload(); scr = Scr.HIST; dragX = 0f; invalidate() }
-                              else animateDragX(dragX, 0f) { invalidate() }
+                              else animateDragX(dragX, 0f) { dragX = 0f; invalidate() }
                 Scr.HIST -> if (goRight) animateDragX(dragX, width.toFloat()) { scr = Scr.SPORTS; dragX = 0f; invalidate() }
-                            else animateDragX(dragX, 0f) { invalidate() }
+                            else animateDragX(dragX, 0f) { dragX = 0f; invalidate() }
                 Scr.GO -> if (goRight) animateDragX(dragX, width.toFloat()) { TrackerService.send(this@MainActivity, TrackerService.ACT_STOP_WARMUP); scr = Scr.SPORTS; dragX = 0f; invalidate() }
-                          else animateDragX(dragX, 0f) { invalidate() }
+                          else animateDragX(dragX, 0f) { dragX = 0f; invalidate() }
                 Scr.CFG -> if (goRight) animateDragX(dragX, width.toFloat()) { scr = Scr.GO; dragX = 0f; invalidate() }
-                           else animateDragX(dragX, 0f) { invalidate() }
+                           else animateDragX(dragX, 0f) { dragX = 0f; invalidate() }
                 Scr.DETAIL -> if (goRight) animateDragX(dragX, width.toFloat()) { scr = Scr.HIST; dragX = 0f; invalidate() }
-                              else animateDragX(dragX, 0f) { invalidate() }
+                              else animateDragX(dragX, 0f) { dragX = 0f; invalidate() }
                 Scr.REC -> when {
                     goLeft && wPage < 2 -> animateDragX(dragX, -width.toFloat()) { wPage++; wSub = 0; dragX = 0f; invalidate() }
                     goRight && wPage > 0 -> animateDragX(dragX, width.toFloat()) { wPage--; wSub = 0; dragX = 0f; invalidate() }
-                    else -> animateDragX(dragX, 0f) { invalidate() }
+                    else -> animateDragX(dragX, 0f) { dragX = 0f; invalidate() }
                 }
             }
         }
@@ -1097,18 +1118,18 @@ class MainActivity : ComponentActivity() {
             when (scr) {
                 Scr.SPORTS -> animateScroll(true, (sportScrollY - vy * 0.14f).coerceIn(0f, maxSportScroll(s)))
                 Scr.HIST -> animateScroll(false, (histScrollY - vy * 0.14f).coerceIn(0f, maxHistScroll(s)))
-                Scr.GO -> if (goDown) animateDragY(dragY, -height.toFloat()) { scr = Scr.CFG; dragY = 0f; invalidate() } else animateDragY(dragY, 0f) { invalidate() }
-                Scr.CFG -> if (goUp) animateDragY(dragY, height.toFloat()) { scr = Scr.GO; dragY = 0f; invalidate() } else animateDragY(dragY, 0f) { invalidate() }
+                Scr.GO -> if (goDown) animateDragY(dragY, -height.toFloat()) { scr = Scr.CFG; dragY = 0f; invalidate() } else animateDragY(dragY, 0f) { dragY = 0f; invalidate() }
+                Scr.CFG -> if (goUp) animateDragY(dragY, height.toFloat()) { scr = Scr.GO; dragY = 0f; invalidate() } else animateDragY(dragY, 0f) { dragY = 0f; invalidate() }
                 Scr.DETAIL -> when {
                     goDown && hSub == 0 -> animateDragY(dragY, -height.toFloat()) { hSub = 1; dragY = 0f; invalidate() }
                     goUp && hSub == 1 -> animateDragY(dragY, height.toFloat()) { hSub = 0; dragY = 0f; invalidate() }
-                    else -> animateDragY(dragY, 0f) { invalidate() }
+                    else -> animateDragY(dragY, 0f) { dragY = 0f; invalidate() }
                 }
                 Scr.REC -> if (wPage == 1) when {
                     goDown && wSub == 0 -> animateDragY(dragY, -height.toFloat()) { wSub = 1; dragY = 0f; invalidate() }
                     goUp && wSub == 1 -> animateDragY(dragY, height.toFloat()) { wSub = 0; dragY = 0f; invalidate() }
-                    else -> animateDragY(dragY, 0f) { invalidate() }
-                } else animateDragY(dragY, 0f) { invalidate() }
+                    else -> animateDragY(dragY, 0f) { dragY = 0f; invalidate() }
+                } else animateDragY(dragY, 0f) { dragY = 0f; invalidate() }
             }
         }
 
@@ -1119,22 +1140,44 @@ class MainActivity : ComponentActivity() {
                 when {
                     scr == Scr.SPORTS -> { sportScrollY = (sportScrollY + d * s * 0.14f).coerceIn(0f, maxSportScroll(s)); invalidate() }
                     scr == Scr.HIST -> { histScrollY = (histScrollY + d * s * 0.18f).coerceIn(0f, maxHistScroll(s)); invalidate() }
-                    else -> {
+                    scr == Scr.REC && wPage == 2 -> {
                         rotaryAccum += d
                         if (abs(rotaryAccum) >= 0.45f) {
                             val dir = if (rotaryAccum > 0) 1 else -1; rotaryAccum = 0f
                             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            zIdx = (zIdx + dir).coerceIn(0, zooms.lastIndex); invalidate()
+                        }
+                    }
+                    else -> {
+                        // Не запускаем повторную анимацию, пока уже летит текущая
+                        if (anim?.isRunning == true) return true
+                        rotaryAccum += d
+                        if (abs(rotaryAccum) >= 0.45f) {
+                            val dir = if (rotaryAccum > 0) 1 else -1; rotaryAccum = 0f
                             when {
-                                scr == Scr.REC && wPage == 2 -> { zIdx = (zIdx + dir).coerceIn(0, zooms.lastIndex); invalidate() }
-                                scr == Scr.REC && wPage == 1 -> {
-                                    if (dir > 0 && wSub == 0) animateDragY(0f, -height.toFloat()) { wSub = 1; dragY = 0f; invalidate() }
-                                    else if (dir < 0 && wSub == 1) animateDragY(0f, height.toFloat()) { wSub = 0; dragY = 0f; invalidate() }
+                                scr == Scr.REC && wPage == 1 && dir > 0 && wSub == 0 -> {
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    animateDragY(0f, -height.toFloat()) { wSub = 1; dragY = 0f; invalidate() }
                                 }
-                                scr == Scr.GO && dir > 0 -> animateDragY(0f, -height.toFloat()) { scr = Scr.CFG; dragY = 0f; invalidate() }
-                                scr == Scr.CFG && dir < 0 -> animateDragY(0f, height.toFloat()) { scr = Scr.GO; dragY = 0f; invalidate() }
-                                scr == Scr.DETAIL -> {
-                                    if (dir > 0 && hSub == 0) animateDragY(0f, -height.toFloat()) { hSub = 1; dragY = 0f; invalidate() }
-                                    else if (dir < 0 && hSub == 1) animateDragY(0f, height.toFloat()) { hSub = 0; dragY = 0f; invalidate() }
+                                scr == Scr.REC && wPage == 1 && dir < 0 && wSub == 1 -> {
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    animateDragY(0f, height.toFloat()) { wSub = 0; dragY = 0f; invalidate() }
+                                }
+                                scr == Scr.GO && dir > 0 -> {
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    animateDragY(0f, -height.toFloat()) { scr = Scr.CFG; dragY = 0f; invalidate() }
+                                }
+                                scr == Scr.CFG && dir < 0 -> {
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    animateDragY(0f, height.toFloat()) { scr = Scr.GO; dragY = 0f; invalidate() }
+                                }
+                                scr == Scr.DETAIL && dir > 0 && hSub == 0 -> {
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    animateDragY(0f, -height.toFloat()) { hSub = 1; dragY = 0f; invalidate() }
+                                }
+                                scr == Scr.DETAIL && dir < 0 && hSub == 1 -> {
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    animateDragY(0f, height.toFloat()) { hSub = 0; dragY = 0f; invalidate() }
                                 }
                             }
                         }
@@ -1295,6 +1338,12 @@ class MainActivity : ComponentActivity() {
                     pth.reset(); pth.moveTo(x - r * 0.58f, y + r * 0.42f); pth.lineTo(x - r * 0.12f, y - r * 0.42f); pth.lineTo(x + r * 0.18f, y + r * 0.08f)
                     pth.lineTo(x + r * 0.35f, y - r * 0.20f); pth.lineTo(x + r * 0.60f, y + r * 0.42f); c.drawPath(pth, ps)
                 }
+                SportType.OTHER -> {
+                    c.drawCircle(x, y + r * 0.08f, r * 0.46f, ps)
+                    c.drawLine(x - r * 0.18f, y - r * 0.54f, x + r * 0.18f, y - r * 0.54f, ps)
+                    c.drawLine(x, y + r * 0.08f, x, y - r * 0.18f, ps)
+                    c.drawLine(x, y + r * 0.08f, x + r * 0.20f, y + r * 0.18f, ps)
+                }
             }
         }
 
@@ -1316,9 +1365,14 @@ class MainActivity : ComponentActivity() {
                 val centerDist = abs(top + rh / 2f - cy) / (s * 0.55f)
                 val hw = s * (0.39f - (centerDist * 0.06f).coerceAtMost(0.08f))
                 rows[i].set(cx - hw, top, cx + hw, top + rh)
+                if (top + rh < -20f || top > s + 20f) continue
                 pf.color = 0xFF1F242D.toInt(); c.drawRoundRect(rows[i], rh / 2f, rh / 2f, pf)
                 val bx = rows[i].left + rh * 0.52f; val by = rows[i].centerY(); val br = rh * 0.34f
-                pf.color = if (ts[i] == SportType.KAYAK) 0xFF2563EB.toInt() else 0xFF16A34A.toInt()
+                pf.color = when (ts[i]) {
+                    SportType.KAYAK -> 0xFF2563EB.toInt()
+                    SportType.OTHER -> 0xFF475569.toInt()
+                    else -> 0xFF16A34A.toInt()
+                }
                 c.drawCircle(bx, by, br, pf)
                 drawSportIcon(c, ts[i], bx, by, br * 0.85f)
                 pt.color = 0xFFF8FAFC.toInt(); pt.textSize = s * 0.052f; pt.textAlign = Paint.Align.LEFT
@@ -1421,8 +1475,27 @@ class MainActivity : ComponentActivity() {
             pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.048f; c.drawText("${fDur(TrackerState.activeMs)} · ${fKm(TrackerState.distM)} км", cx, s * 0.32f, pu)
             val bh = s * 0.22f; val d = s * 0.034f
             stopR.set(cx - s * 0.38f, cy - bh * 0.35f, cx - s * 0.04f, cy + bh * 0.65f)
-            pf.color = if (holdingStop) 0xFF8E0000.toInt() else 0xFFC62828.toInt()
+            pf.color = if (holdingStop) 0xFF991B1B.toInt() else 0xFFC62828.toInt()
             c.drawRoundRect(stopR, bh / 2f, bh / 2f, pf)
+
+            // Рамка прогресса удержания вокруг кнопки Стоп
+            if (holdingStop) {
+                val prog = ((SystemClock.uptimeMillis() - stopHoldStartMs).toFloat() / stopHoldDurMs).coerceIn(0f, 1f)
+                val pad = s * 0.016f
+                stopRingR.set(stopR.left - pad, stopR.top - pad, stopR.right + pad, stopR.bottom + pad)
+                val rr = bh / 2f + pad
+                stopRingPath.reset()
+                stopRingPath.addRoundRect(stopRingR, rr, rr, Path.Direction.CW)
+                ps.color = 0x44FFFFFF; ps.strokeWidth = s * 0.013f
+                c.drawPath(stopRingPath, ps)
+                stopMeasure.setPath(stopRingPath, false)
+                stopProgPath.reset()
+                stopMeasure.getSegment(0f, stopMeasure.length * prog, stopProgPath, true)
+                ps.color = Color.WHITE; ps.strokeWidth = s * 0.015f
+                c.drawPath(stopProgPath, ps)
+                postInvalidateOnAnimation()
+            }
+
             ps.color = Color.WHITE; ps.strokeWidth = s * 0.017f; val sx = stopR.centerX(); val sy = stopR.centerY()
             c.drawLine(sx - d, sy - d, sx + d, sy + d, ps); c.drawLine(sx + d, sy - d, sx - d, sy + d, ps)
 
@@ -1433,8 +1506,8 @@ class MainActivity : ComponentActivity() {
             else { c.drawRect(px - d * 0.85f, py - d, px - d * 0.25f, py + d, pf); c.drawRect(px + d * 0.25f, py - d, px + d * 0.85f, py + d, pf) }
 
             pu.color = 0xFF94A3B8.toInt(); pu.textSize = s * 0.039f
-            c.drawText("Удерж. Стоп", sx, stopR.bottom + s * 0.065f, pu)
-            c.drawText(if (p) "Продолжить" else "Пауза", px, pauseR.bottom + s * 0.065f, pu)
+            c.drawText("Удерж. Стоп", sx, stopR.bottom + s * 0.068f, pu)
+            c.drawText(if (p) "Продолжить" else "Пауза", px, pauseR.bottom + s * 0.068f, pu)
             hDots(c, cx, s * 0.92f, 3, 0, s)
         }
 
@@ -1445,8 +1518,10 @@ class MainActivity : ComponentActivity() {
             val st = floatArrayOf(140f, 193.5f, 247f, 300.5f, 354f)
             for (i in 1..5) {
                 val act = i == z; if (amb && !act) continue
-                ps.color = if (amb) 0xFF1F5C3A.toInt() else HrZones.colorOf(i); ps.alpha = if (act) 255 else 75
-                ps.strokeWidth = if (act) s * (if (amb) 0.014f else 0.026f) else s * 0.013f; c.drawArc(arc, st[i - 1], 46f, false, ps)
+                ps.color = if (amb) HrZones.dimColorOf(i) else HrZones.colorOf(i)
+                ps.alpha = if (activeAlpha(act, amb)) 255 else 75
+                ps.strokeWidth = if (act) s * (if (amb) 0.015f else 0.026f) else s * 0.013f
+                c.drawArc(arc, st[i - 1], 46f, false, ps)
             }
             ps.alpha = 255
             if (p && !amb) { ps.color = 0xFFD97706.toInt(); ps.strokeWidth = s * 0.014f; c.drawCircle(cx, cy, s * 0.488f, ps) }
@@ -1457,13 +1532,15 @@ class MainActivity : ComponentActivity() {
             pu.color = sc; pu.textSize = s * 0.036f; c.drawText(if (p) "ПАУЗА" else "ВРЕМЯ", cx - s * 0.18f, s * 0.56f, pu)
             val hc = if (amb) mc else (if (z > 0) HrZones.colorOf(z) else mc)
             pt.color = hc; pt.textSize = s * 0.102f; c.drawText(if (TrackerState.curHr > 0) "${TrackerState.curHr}" else "--", cx + s * 0.18f, s * 0.50f, pt)
-            pu.color = sc; pu.textSize = s * 0.036f; c.drawText(if (z > 0) "ПУЛЬС Z$z" else "ПУЛЬС", cx + s * 0.18f, s * 0.56f, pu)
+            pu.color = sc; pu.textSize = s * 0.036f; c.drawText("ПУЛЬС", cx + s * 0.18f, s * 0.56f, pu)
             pt.color = if (amb) mc else 0xFFFF8C1A.toInt(); pt.textSize = s * 0.135f; c.drawText(fPace(TrackerState.curSpeedMs, TrackerState.useKmh), cx - s * 0.03f, s * 0.74f, pt)
             pu.color = sc; pu.textSize = s * 0.045f; c.drawText(if (TrackerState.useKmh) "км/ч" else "/км", cx + s * 0.17f, s * 0.74f, pu)
             pu.textSize = s * 0.038f; c.drawText("ср. ${fPace(avgSpd(TrackerState.distM, TrackerState.activeMs), TrackerState.useKmh)}", cx, s * 0.805f, pu)
             pu.textSize = s * 0.042f; c.drawText("${tFmt.format(Date())} · ${batPct()}%", cx, s * 0.875f, pu)
             hDots(c, cx, s * 0.935f, 3, 1, s); vDots(c, cx, cy, s * 0.39f, 0, s)
         }
+
+        private fun activeAlpha(act: Boolean, isAmb: Boolean) = act || isAmb
 
         private fun dExt(c: Canvas, cx: Float, cy: Float, s: Float) {
             pu.color = 0xFF64748B.toInt(); pu.textSize = s * 0.040f; c.drawText(if (TrackerState.useKmh) "СРЕДНЯЯ СКОРОСТЬ" else "СРЕДНИЙ ТЕМП", cx, s * 0.18f, pu)
@@ -1505,24 +1582,26 @@ class MainActivity : ComponentActivity() {
                 }
             } else { pu.color = 0xFF64748B.toInt(); pu.textSize = s * 0.048f; c.drawText("Поиск GPS...", cx, cy, pu) }
 
+            // Вертикальная шкала масштаба у правого края
             val barLen = (scM * 0.5 / mpp).toFloat().coerceIn(s * 0.14f, s * 0.24f)
-            val lx = s * 0.068f
+            val rx = s * 0.932f
             val yTop = cy - barLen / 2f; val yBot = cy + barLen / 2f
             ps.color = if (amb) 0xFF4B5563.toInt() else 0xFF64748B.toInt(); ps.strokeWidth = 2f
-            c.drawLine(lx, yTop, lx, yBot, ps)
-            c.drawLine(lx, yTop, lx + 6f, yTop, ps)
-            c.drawLine(lx, yBot, lx + 6f, yBot, ps)
+            c.drawLine(rx, yTop, rx, yBot, ps)
+            c.drawLine(rx - 6f, yTop, rx, yTop, ps)
+            c.drawLine(rx - 6f, yBot, rx, yBot, ps)
+            val tx = rx - s * 0.042f
             c.save()
-            c.rotate(-90f, lx + s * 0.045f, cy)
+            c.rotate(90f, tx, cy)
             pu.color = ps.color; pu.textSize = s * 0.032f
             val scLabel = if (scM >= 1000f) "${(scM / 1000f).roundToInt()} км" else "${scM.roundToInt()} м"
-            c.drawText(scLabel, lx + s * 0.045f, cy + s * 0.011f, pu)
+            c.drawText(scLabel, tx, cy + s * 0.011f, pu)
             c.restore()
 
             pf.shader = LinearGradient(0f, 0f, 0f, s * 0.28f, 0xF0000000.toInt(), 0x00000000, Shader.TileMode.CLAMP); c.drawRect(0f, 0f, width.toFloat(), s * 0.28f, pf)
             pf.shader = LinearGradient(0f, s * 0.72f, 0f, s, 0x00000000, 0xF0000000.toInt(), Shader.TileMode.CLAMP); c.drawRect(0f, s * 0.72f, width.toFloat(), height.toFloat(), pf); pf.shader = null
             val z = HrZones.zoneOf(TrackerState.curHr)
-            if (z > 0) { val ra = s * 0.47f; arc.set(cx - ra, cy - ra, cx + ra, cy + ra); ps.color = if (amb) 0xFF1F5C3A.toInt() else HrZones.colorOf(z); ps.strokeWidth = s * 0.014f; c.drawArc(arc, 250f, 40f, false, ps) }
+            if (z > 0) { val ra = s * 0.47f; arc.set(cx - ra, cy - ra, cx + ra, cy + ra); ps.color = if (amb) HrZones.dimColorOf(z) else HrZones.colorOf(z); ps.strokeWidth = s * 0.014f; c.drawArc(arc, 250f, 40f, false, ps) }
             val mc = if (amb) 0xFF9CA3AF.toInt() else 0xFFF8FAFC.toInt(); val sc = if (amb) 0xFF6B7280.toInt() else 0xFF94A3B8.toInt()
             pu.color = sc; pu.textSize = s * 0.044f; c.drawText(fDur(TrackerState.activeMs), cx, s * 0.145f, pu)
             pt.color = mc; pt.textSize = s * 0.080f; c.drawText(fPace(TrackerState.curSpeedMs, TrackerState.useKmh) + if (TrackerState.useKmh) " км/ч" else " /км", cx, s * 0.235f, pt)
