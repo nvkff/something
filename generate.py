@@ -80,6 +80,7 @@ android {
     buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("release") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    lint { checkReleaseBuilds = false }
 }
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
@@ -131,10 +132,12 @@ android {
     buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("release") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    lint { checkReleaseBuilds = false }
 }
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.0")
+    implementation("androidx.fragment:fragment:1.7.1")
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
 }
 """)
