@@ -289,7 +289,7 @@ object LocationSampler {
             try {
                 val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 if (last != null) {
-                    val age = SystemClock.elapsedRealtimeNanos() - last.elapsedRealtimeNanos
+                    val age = android.os.SystemClock.elapsedRealtimeNanos() - last.elapsedRealtimeNanos
                     if (age in 0L..10_000_000_000L && (!last.hasAccuracy() || last.accuracy <= 60f || SpoofZone.contains(last.latitude, last.longitude))) {
                         val e = toEntry(last, bat, source); LogStore.append(ctx, e); return e
                     }
@@ -300,7 +300,7 @@ object LocationSampler {
             var best: Location? = null; var acc: Location? = null; val lock = Any()
             val lis = object : LocationListener {
                 override fun onLocationChanged(loc: Location) {
-                    if (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos > 15_000_000_000L) return
+                    if (android.os.SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos > 15_000_000_000L) return
                     synchronized(lock) {
                         val b = best
                         if (b == null || (loc.hasAccuracy() && (!b.hasAccuracy() || loc.accuracy < b.accuracy))) best = loc
