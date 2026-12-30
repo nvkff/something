@@ -5,7 +5,7 @@ def wf(path, text):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
-def make_icon(path, sz=192):
+def make_icon(path, sz=192): 
     os.makedirs(os.path.dirname(path), exist_ok=True)
     raw = bytearray()
     c, ro, ri = sz / 2.0, sz * 0.46, sz * 0.39
